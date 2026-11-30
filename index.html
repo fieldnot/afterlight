@@ -227,7 +227,7 @@ body .tabs #tabs.tabsInner{grid-template-columns:repeat(6,minmax(0,1fr))!importa
     <div class="resbar" id="resources"></div>
   </div>
 
-  <div id="baseQuick" class="baseQuick"><button data-immersion="toggle">⛶</button><button data-act="tab:Radar">◎ Intel</button><button data-act="tab:Convoys">▰ Convoys</button><button data-act="tab:Missions">✓ Tasks</button><button data-act="tab:Commanders">♜ Officers</button><button data-act="tab:Production">⚙ Output</button></div><div class="notice" id="notice" role="status"></div>
+  <div id="baseQuick" class="baseQuick"><button data-immersion="toggle">⛶</button><button data-act="tab:Radar">◎ Intel</button><button data-act="tab:Convoys">▰ Convoys</button><button data-act="tab:Missions">✓ Tasks</button><button data-act="tab:Commanders">♜ Officers</button><button data-act="tab:Production">⚙ Output</button></div><div class="notice" id="notice" role="status"></div><aside id="starterObjective" aria-label="Optional starter objective" hidden style="margin:6px 10px;padding:8px 10px;border:1px solid #80734e;border-radius:9px;background:#192925"></aside>
   <div id="view"></div>
   <details class="colonyBrief" id="colonyBrief">
     <summary>Colony briefing <small>Chapter, training &amp; commanders</small></summary>
@@ -557,6 +557,12 @@ function tutorialMarkup(full=false){
  return summary+action+(full?'<div class="guideSteps">'+steps.map((x,i)=>'<div class="skillline"><b>'+(x.done?'✓ ':'○ ')+(i+1)+'. '+x.name+'</b><p>'+x.hint+'</p>'+(!x.done?'<button data-act="'+x.act+'">'+x.label+'</button>':'')+'</div>').join('')+'</div>':' <button data-guide="open">Training guide</button>')+' <button data-guide="hide">'+(next?'Hide guide':'Dismiss guide')+'</button>';
 }
 function renderTutorial(){
+ const quick=$('starterObjective');
+ if(quick){
+ const next=tutorialSteps().find(x=>!x.done);
+ quick.hidden=!!s.tutorialHidden||!!s.tutorialRewardClaimed||tab!=='HQ'||!!s.immersiveHQ;
+ if(!quick.hidden)stableHTML(quick,'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:110px"><small style="color:#ddc58c">OPTIONAL OBJECTIVE</small><br><b>'+(next?next.name:'Training complete')+'</b></div>'+(next?'<button data-act="'+next.act+'">'+next.label+'</button>':'<button data-guide="open">Claim reward</button>')+'<button data-guide="open" aria-label="See all objectives">?</button><button data-guide="hide" aria-label="Hide starter objectives">×</button></div>');
+ }
  const host=$('tutorialGuide');if(!host)return;
  host.hidden=!!s.tutorialHidden||!!s.tutorialRewardClaimed;
  if(!host.hidden)stableHTML(host,tutorialMarkup());
