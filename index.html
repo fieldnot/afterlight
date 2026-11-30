@@ -2146,7 +2146,7 @@ function mountGenesisAtlas(){
   if(moving)trafficTimer=setTimeout(paintTraffic,s.lowMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches?1000:80);
  }
  host.paintTraffic=paintTraffic;
- let scoutKey=null,scoutTimer,scoutGeneration=0;
+ let scoutKey=null,scoutTimer,scoutGeneration=0,scoutUser=null,scoutPending=false;const scoutCache=new Map();
  let npcIntel={identity:null,factions:[],sectors:[],wars:[]},npcBusy=false,npcLast=0,npcPins=[];
  const factionColor={iron:'#ff796d',sentinel:'#a6b9ff',golden:'#f2cf65',nexus:'#c0a2ff'};
  const factionName=id=>npcIntel.factions.find(f=>f.id===id)?.name||id||'Unclaimed';
@@ -2375,15 +2375,19 @@ function mountGenesisAtlas(){
   ];
   const [left,right]=bounds(atlasCamera.x,w/scale),[top,bottom]=bounds(atlasCamera.y,h/scale);
   const key=scouting?[user,left,right,top,bottom].join(':'):(user||'guest');
-  if(!force&&scoutKey===key)return;
+  if(scoutKey===key&&(!force||scoutPending))return;
   const changed=scoutKey!==key;
   scoutKey=key;const generation=++scoutGeneration;
-  clearTimeout(scoutTimer);
-  if(changed)atlasCities=user&&shared.own?[shared.own]:[];
+  clearTimeout(scoutTimer);scoutPending=false;
+  if(scoutUser!==user){scoutUser=user;scoutCache.clear();atlasCities=user&&shared.own?[shared.own]:[];}
+  const cached=scoutCache.get(key);
+  if(changed&&cached){atlasCities=cached.cities.slice();atlasNote=cached.note;}
+  if(changed&&cached&&Date.now()-cached.at<3000)return;
   const account=host.querySelector('[data-atlas-account]');
   account.innerHTML=!user?'<button data-act="cloud">Sign in to place or scout a city</button>':!shared.own?'<button data-city-register>Place my city on the map</button>':'<strong>'+allianceEscape(shared.own.callsign)+'</strong> · Your city at '+shared.own.x+', '+shared.own.y;
   if(!scouting){atlasNote='Sign in to scout cities';return;}
-  if(changed)atlasNote='Scouting area…';
+  if(changed&&!cached)atlasNote='Scouting area…';
+  scoutPending=true;
   scoutTimer=setTimeout(async()=>{
    const current=()=>generation===scoutGeneration&&host.isConnected&&cloudSession?.user?.id===user&&genesisLayer==='global';
    if(!current())return;
@@ -2396,7 +2400,9 @@ function mountGenesisAtlas(){
     atlasCities=[...rows.slice(0,200),...npcs.map(n=>({...n,id:'npc:'+n.id,callsign:n.name,npc:true}))];
     if(shared.own&&!atlasCities.some(city=>city.id===shared.own.id))atlasCities.push(shared.own);
     atlasNote=rows.length>200?'Dense area · zoom in for more cities':atlasCities.length?'Tap a city to inspect it · flags are NPC factions':'No cities spotted in this area';
+    scoutCache.delete(key);scoutCache.set(key,{cities:atlasCities.slice(),note:atlasNote,at:Date.now()});if(scoutCache.size>16)scoutCache.delete(scoutCache.keys().next().value);
    }catch{if(current())atlasNote='Scouting unavailable · move or try again shortly';}
+   if(generation===scoutGeneration)scoutPending=false;
    if(current())scheduleDraw();
   },180);
  }
