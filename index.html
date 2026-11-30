@@ -1790,11 +1790,17 @@ function genesisZone(x,y){
 function mountGenesisAtlas(){
  const host=$('genesisAtlas');if(!host||genesisLayer!=='global')return;
  if(host.dataset.ready)return;host.dataset.ready='1';
- host.innerHTML='<div data-atlas-account style="padding:0 8px 8px"></div><div class="row atlasTools" style="padding:6px"><button data-atlas="out" aria-label="Zoom out">−</button><button data-atlas="in" aria-label="Zoom in">+</button><button data-atlas="fit">Entire world</button><button data-atlas="directory">Landmarks</button><button data-atlas="coords">Coordinates</button><button data-atlas="region">Enter region</button></div><canvas aria-label="Scrollable Genesis world map" style="display:block;width:100%;height:clamp(300px,57dvh,620px);touch-action:none;background:#344b3a"></canvas><p class="small" style="padding:6px" data-atlas-status></p>';
+ host.innerHTML='<div data-atlas-account style="padding:0 8px 8px"></div><div class="row atlasTools" style="padding:6px"><button data-atlas="out" aria-label="Zoom out">−</button><button data-atlas="in" aria-label="Zoom in">+</button><button data-atlas="fit">Entire world</button><button data-atlas="directory">Landmarks</button><button data-atlas="npcwars">Faction wars</button><button data-atlas="coords">Coordinates</button><button data-atlas="region">Enter region</button></div><canvas aria-label="Scrollable Genesis world map" style="display:block;width:100%;height:clamp(300px,57dvh,620px);touch-action:none;background:#344b3a"></canvas><p class="small" style="padding:6px" data-atlas-status></p>';
  const c=host.querySelector('canvas'),ctx=c.getContext('2d'),status=host.querySelector('[data-atlas-status]');if(!ctx)return;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  let scale=1,w=1,h=1,drawn=[],placePins=[],sitePins=[],frame=0;
  let scoutKey=null,scoutTimer,scoutGeneration=0;
+ let npcIntel={identity:null,factions:[],sectors:[],wars:[]},npcBusy=false,npcLast=0,npcPins=[];
+ const factionColor={iron:'#ff796d',sentinel:'#a6b9ff',golden:'#f2cf65',nexus:'#c0a2ff'};
+ const factionName=id=>npcIntel.factions.find(f=>f.id===id)?.name||id||'Unclaimed';
+ async function refreshNpcIntel(){const identity=genesisIdentity();if(!identity||npcBusy||Date.now()-npcLast<5000)return;npcBusy=true;npcLast=Date.now();try{const [factions,sectors,wars]=await Promise.all([cloudRequest('/rest/v1/afterlight_npc_factions?select=id,name,x,y&world_id=eq.1','GET',undefined,true),cloudRequest('/rest/v1/afterlight_npc_sectors?select=id,name,x,y,faction_id,yield_amount&world_id=eq.1','GET',undefined,true),cloudRequest('/rest/v1/afterlight_npc_wars?select=id,sector_id,attacker,defender,deployed,launched_at,arrives_at,resolved_at,result,attacker_losses,defender_losses&order=launched_at.desc&limit=40','GET',undefined,true)]);if(identity!==genesisIdentity()||!host.isConnected)return;npcIntel={identity,factions:factions||[],sectors:sectors||[],wars:wars||[]};scheduleDraw();}catch{}finally{npcBusy=false;}}
+ function npcSectorSheet(s){openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(s.name)+'</h2><p>NPC resource sector · '+allianceEscape(factionName(s.faction_id))+'</p><p>'+Number(s.yield_amount)+' supplies every 15 minutes · '+s.x+', '+s.y+'</p><p>Human conquest is not enabled yet.</p>');}
+ host.querySelector('[data-atlas="npcwars"]').onclick=()=>{if(!cloudSession){cloudPanel();return;}const e=allianceEscape;const q=npcIntel.identity===genesisIdentity()?npcIntel:{sectors:[],wars:[]};openSheet('<button class="close" data-act="close">Close ✕</button><h2>Faction wars</h2><h3>Territory control</h3>'+q.sectors.map(s=>'<div class="card"><b>'+e(s.name)+'</b><p>'+e(factionName(s.faction_id))+' · '+Number(s.yield_amount)+' supplies / 15 min</p></div>').join('')+'<h3>Military intelligence</h3>'+(q.wars.map(w=>'<div class="card"><b>'+e(factionName(w.attacker))+' vs '+e(factionName(w.defender))+'</b><p>'+e(q.sectors.find(s=>s.id===w.sector_id)?.name||w.sector_id)+' · '+Number(w.deployed)+' troops</p><p>'+(w.resolved_at?e(w.result)+' · losses '+Number(w.attacker_losses)+' / '+Number(w.defender_losses):'Marching · ETA '+durationText(Math.max(0,Math.ceil((Date.parse(w.arrives_at)-Date.now())/1000))))+'</p></div>').join('')||'<p>No faction battles recorded yet.</p>'));};
  const cachedSites=new Map();
  let siteKey='',siteTimer,siteRows=[],siteNote='';
  function scheduleDraw(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw();});}
@@ -1856,7 +1862,12 @@ function mountGenesisAtlas(){
 
  ctx.strokeStyle='#7e9986';ctx.lineWidth=1;ctx.globalAlpha=.3;const step=atlasCamera.z>8?64:256;for(let i=0;i<=2048;i+=step){ctx.beginPath();ctx.moveTo(px(i),py(0));ctx.lineTo(px(i),py(2048));ctx.moveTo(px(0),py(i));ctx.lineTo(px(2048),py(i));ctx.stroke();}ctx.globalAlpha=1;
  ctx.strokeStyle='#547e91';ctx.lineWidth=Math.max(2,3*scale);ctx.beginPath();for(let x=0;x<=2048;x+=8){const y=1024+Math.sin(x*.031)*7+Math.cos(x*.008)*12;if(x===0)ctx.moveTo(px(x),py(y));else ctx.lineTo(px(x),py(y));}ctx.stroke();
- scoutCities();streamSites();
+ scoutCities();streamSites();refreshNpcIntel();
+ npcPins=[];
+ if(npcIntel.identity===genesisIdentity()&&npcIntel.identity){
+ for(const s of npcIntel.sectors){const x=px(s.x),y=py(s.y),r=Math.max(3,8*scale),color=factionColor[s.faction_id]||'#c3c3ad';ctx.fillStyle=color;ctx.globalAlpha=.24;ctx.fillRect(x-r,y-r,r*2,r*2);ctx.globalAlpha=1;ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.strokeRect(x-r,y-r,r*2,r*2);if(atlasCamera.z>=12&&x>=0&&y>=0&&x<=w&&y<=h){pin(x,y,'◆',color,atlasCamera.z>=32?s.name:'');npcPins.push({a:x,b:y,sector:s});}}
+ for(const m of npcIntel.wars.filter(v=>!v.resolved_at)){const a=npcIntel.factions.find(f=>f.id===m.attacker),b=npcIntel.sectors.find(s=>s.id===m.sector_id);if(!a||!b)continue;const p=clamp((Date.now()-Date.parse(m.launched_at))/Math.max(1,Date.parse(m.arrives_at)-Date.parse(m.launched_at)),0,1),x=px(a.x),y=py(a.y),ex=px(b.x),ey=py(b.y);ctx.strokeStyle=factionColor[m.attacker]||'#ffc777';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(ex,ey);ctx.stroke();ctx.setLineDash([]);pin(x+(ex-x)*p,y+(ey-y)*p,'➤',factionColor[m.attacker]||'#ffc777',atlasCamera.z>=16?String(m.deployed):'');}
+ }
  sitePins=[];placePins=[];
  if(atlasCamera.z>=16&&cloudSession){
   for(const site of siteRows){
@@ -1889,7 +1900,8 @@ function mountGenesisAtlas(){
  function begin(){start={...metric(),cx:atlasCamera.x,cy:atlasCamera.y,z:atlasCamera.z,scale};}
  c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);const r=c.getBoundingClientRect();pts.set(e.pointerId,{x:e.clientX-r.left,y:e.clientY-r.top});moved=pts.size>1;begin();};
  c.onpointermove=e=>{if(!pts.has(e.pointerId))return;const r=c.getBoundingClientRect();pts.set(e.pointerId,{x:e.clientX-r.left,y:e.clientY-r.top});const m=metric();if(Math.hypot(m.x-start.x,m.y-start.y)>4||pts.size>1)moved=true;if(!moved)return;atlasCamera.z=clamp(start.d&&m.d?start.z*m.d/start.d:start.z,1,64);const ns=Math.min(w,h)/2048*atlasCamera.z;atlasCamera.x=clamp(start.cx+(start.x-w/2)/start.scale-(m.x-w/2)/ns,0,2047);atlasCamera.y=clamp(start.cy+(start.y-h/2)/start.scale-(m.y-h/2)/ns,0,2047);scheduleDraw();};
- function end(e){if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);if(pts.size){begin();return;}if(!moved&&e.type==='pointerup'){const place=pickPin(p,placePins),site=pickPin(p,sitePins);const hit=drawn.reduce((best,q)=>{const d=Math.hypot(q.a-p.x,q.b-p.y);return d<18&&(!best||d<best.d)?{...q,d}:best;},null);
+ function end(e){if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);if(pts.size){begin();return;}if(!moved&&e.type==='pointerup'){const place=pickPin(p,placePins),site=pickPin(p,sitePins),npc=pickPin(p,npcPins);const hit=drawn.reduce((best,q)=>{const d=Math.hypot(q.a-p.x,q.b-p.y);return d<18&&(!best||d<best.d)?{...q,d}:best;},null);
+ if(npc&&npc.d<Math.min(hit?.d??Infinity,place?.d??Infinity,site?.d??Infinity)){npcSectorSheet(npc.sector);return;}
  if(place&&place.d<(hit?.d??Infinity)&&place.d<=(site?.d??Infinity)){placeSheet(place.place);return;}
  if(site&&site.d<(hit?.d??Infinity)){
   const t=site.site,esc=allianceEscape;
@@ -1940,7 +1952,7 @@ function mountGenesisAtlas(){
    if(current())scheduleDraw();
   },180);
  }
- host.refreshCities=()=>{scoutCities(true);scheduleDraw();};
+ host.refreshCities=()=>{scoutCities(true);refreshNpcIntel();scheduleDraw();};
 
 }
 document.addEventListener('click',e=>{
