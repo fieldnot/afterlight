@@ -769,7 +769,7 @@ function timeLeft(ts){return durationText((ts-Date.now())/1000);}
 function openSheet(html){ $('sheet').innerHTML=html; $('modal').classList.add('show'); }
 function closeSheet(){ $('modal').classList.remove('show'); }
 // Genesis command bridge: use only server-owned balances for online actions.
-let genesisCommand={identity:null,army:null,tier:null,city:null,status:'Not connected'},genesisCommandBusy=false;
+let genesisCommand={identity:null,army:null,tier:null,city:null,status:'Not connected'},genesisCommandBusy=false,genesisActionBusy=false;
 function genesisIdentity(){return cloudSession?cloudConfig().url+'|'+cloudSession.user.id:null;}
 async function refreshGenesisCommand(){
  const identity=genesisIdentity();if(!identity||genesisCommandBusy||document.hidden)return;
@@ -791,14 +791,32 @@ async function refreshGenesisCommand(){
 function genesisCommandMarkup(){
  if(!cloudSession)return '<div class="card"><b>Genesis online command</b><p>Sign in to connect your city to the shared world.</p><button data-act="cloud">Player account</button></div>';
  const q=genesisCommand.identity===genesisIdentity()?genesisCommand:null,a=q?.army;
- return '<div class="card"><b>Genesis online command</b><p class="small">'+allianceEscape(q?.status||'Connecting…')+'</p>'+(q?.city?'<p>'+allianceEscape(q.city.callsign)+' · '+q.city.x+', '+q.city.y+'</p>':'')+(a?'<div class="row"><span class="pill">Troops '+Number(a.troops)+'</span><span class="pill">Supplies '+Number(a.supplies)+'</span><span class="pill">Wounded '+Number(a.wounded)+'</span><span class="pill">Tech '+Number(q.tier)+'/5</span></div>':'')+'<p class="small">Online balances are server-controlled. Local campaign resources cannot be transferred into PvP yet.</p><div class="row"><button data-act="tab:Shared">World operations</button><button data-genesis-command="refresh">Refresh balances</button></div></div>';
+ return '<div class="card"><b>Genesis online command</b><p class="small">'+allianceEscape(q?.status||'Connecting…')+'</p>'+(q?.city?'<p>'+allianceEscape(q.city.callsign)+' · '+q.city.x+', '+q.city.y+'</p>':'')+(a?'<div class="row"><span class="pill">Troops '+Number(a.troops)+'</span><span class="pill">Supplies '+Number(a.supplies)+'</span><span class="pill">Wounded '+Number(a.wounded)+'</span><span class="pill">Tech '+Number(q.tier)+'/5</span></div>':'')+(a?'<div class="row"><button data-genesis-command="train" '+(genesisActionBusy?'disabled':'')+'>Daily online training</button><button data-genesis-command="heal" '+(genesisActionBusy||Number(a.wounded)<1?'disabled':'')+'>Heal online troops</button><button data-genesis-command="research" '+(genesisActionBusy||Number(q.tier)>=5?'disabled':'')+'>Upgrade online research</button></div>':'')+'<p class="small">Online balances are server-controlled. Local campaign resources cannot be transferred into PvP yet.</p><div class="row"><button data-act="tab:Shared">World operations</button><button data-genesis-command="refresh">Refresh balances</button></div></div>';
 }
 function updateGenesisCommandPanel(){
  const host=$('genesisCommandPanel');if(host)stableHTML(host,genesisCommandMarkup());
 }
 document.addEventListener('click',async e=>{
- if(!e.target.closest('[data-genesis-command="refresh"]'))return;
- await refreshGenesisCommand();updateGenesisCommandPanel();
+ const button=e.target.closest('[data-genesis-command]');if(!button||genesisActionBusy)return;
+ const action=button.dataset.genesisCommand;
+ if(action==='refresh'){await refreshGenesisCommand();updateGenesisCommandPanel();return;}
+ const table={train:'afterlight_orders',heal:'afterlight_healing_orders',research:'afterlight_research_orders'}[action];
+ const identity=genesisIdentity();if(!table||!identity)return;
+ const q=genesisCommand;if(q.identity!==identity||!q.city||!q.army)return;
+ if(action==='research'&&!confirm('Upgrade online research to tier '+(q.tier+1)+'? Requires '+(q.tier*2)+' daily training days.'))return;
+ if(action==='heal'&&!confirm('Recover up to 10 wounded online troops?'))return;
+ genesisActionBusy=true;button.disabled=true;
+ try{
+  const city=await accountCity(cloudSession.user.id);
+  if(identity!==genesisIdentity()||city?.id!==q.city.id)throw Error('Account changed. Reopen headquarters.');
+  await cloudRequest('/rest/v1/'+table,'POST',{base_id:city.id},true,{Prefer:'return=minimal'});
+  if(identity!==genesisIdentity())return;
+  await refreshGenesisCommand();
+  if(identity!==genesisIdentity())return;
+  shared.version++;
+  gameFeedback(({train:'Online training completed',heal:'Online hospital recovery completed',research:'Online research upgraded'})[action]);
+ }catch(err){if(identity===genesisIdentity())gameFeedback(err.message||'Online action unavailable');}
+ finally{genesisActionBusy=false;button.disabled=false;updateGenesisCommandPanel();}
 });
 function buildingSheet(id){
   const d=defs.find(x=>x.id===id), lv=s.l[id]||0, locked=id!=='core' && lv>=s.l.core, isQueue=s.queue&&s.queue.id===id;
