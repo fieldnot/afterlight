@@ -791,15 +791,21 @@ async function refreshGenesisCommand(){
    const rows=await cloudRequest('/rest/v1/afterlight_production_clock'+filter,'PATCH',{base_id:city.id},true,{Prefer:'return=representation'});
    production=rows?.[0]||null;
   }catch(err){if(identity!==genesisIdentity())return;}
-  const [army,tech,construction]=await Promise.all([
+  const [army,tech,construction,speedups]=await Promise.all([
    cloudRequest('/rest/v1/afterlight_armies'+filter+'&select=troops,wounded,supplies,wins,losses','GET',undefined,true),
    cloudRequest('/rest/v1/afterlight_research'+filter+'&select=tier','GET',undefined,true),
-   cloudRequest('/rest/v1/afterlight_construction_orders'+filter+'&select=building,target_level,cost,started_at,ready_at&order=ready_at.desc&limit=180','GET',undefined,true)
+   cloudRequest('/rest/v1/afterlight_construction_orders'+filter+'&select=building,target_level,cost,started_at,ready_at&order=ready_at.desc&limit=180','GET',undefined,true),
+   cloudRequest('/rest/v1/afterlight_speedup_inventory'+filter+'&select=minutes,last_free_day','GET',undefined,true)
   ]);
   if(identity!==genesisIdentity())return;
-  genesisCommand={identity,city,army:army?.[0]||null,tier:tech?.[0]?.tier||1,construction:construction||[],production,status:'Connected'};
+  genesisCommand={identity,city,army:army?.[0]||null,tier:tech?.[0]?.tier||1,construction:construction||[],production,speedups:speedups?.[0]||null,status:'Connected'};
  }catch(err){if(identity===genesisIdentity())genesisCommand={identity,city:null,army:null,tier:null,status:'Connection unavailable · retry shortly'};}
  finally{genesisCommandBusy=false;}
+}
+function genesisSpeedupMarkup(q){
+ if(!q?.army)return '';
+ const minutes=Number(q.speedups?.minutes)||0,claimed=q.speedups?.last_free_day===new Date().toISOString().slice(0,10),active=(q.construction||[]).some(o=>Date.parse(o.ready_at)>Date.now());
+ return '<div class="card"><h3>Online speedups</h3><p>'+minutes+' minutes available · server-owned inventory</p><div class="row"><button data-genesis-command="speed:daily" '+(claimed||genesisActionBusy?'disabled':'')+'>'+(claimed?'Daily reward claimed':'Claim free 5 minutes')+'</button><button data-genesis-command="speed:construction" '+(!active||minutes<5||genesisActionBusy?'disabled':'')+'>Use 5-minute speedup</button></div><p class="small">Daily reset at 00:00 UTC. Speedups apply to online construction only.</p></div>';
 }
 function genesisProductionMarkup(q){
  if(!q?.army)return '';
@@ -821,7 +827,7 @@ function genesisConstructionMarkup(q){
 function genesisCommandMarkup(){
  if(!cloudSession)return '<div class="card"><b>Genesis online command</b><p>Sign in to connect your city to the shared world.</p><button data-act="cloud">Player account</button></div>';
  const q=genesisCommand.identity===genesisIdentity()?genesisCommand:null,a=q?.army;
- return '<div class="card"><b>Genesis online command</b><p class="small">'+allianceEscape(q?.status||'Connecting…')+'</p>'+(q?.city?'<p>'+allianceEscape(q.city.callsign)+' · '+q.city.x+', '+q.city.y+'</p>':'')+(a?'<div class="row"><span class="pill">Troops '+Number(a.troops)+'</span><span class="pill">Supplies '+Number(a.supplies)+'</span><span class="pill">Wounded '+Number(a.wounded)+'</span><span class="pill">Tech '+Number(q.tier)+'/5</span></div>':'')+(a?'<div class="row"><button data-genesis-command="train" '+(genesisActionBusy?'disabled':'')+'>Daily online training</button><button data-genesis-command="heal" '+(genesisActionBusy||Number(a.wounded)<1?'disabled':'')+'>Heal online troops</button><button data-genesis-command="research" '+(genesisActionBusy||Number(q.tier)>=5?'disabled':'')+'>Upgrade online research</button></div>':'')+'<p class="small">Online balances are server-controlled. Local campaign resources cannot be transferred into PvP yet.</p><div class="row"><button data-act="tab:Shared">World operations</button><button data-genesis-command="refresh">Refresh balances</button></div></div>'+genesisProductionMarkup(q)+genesisConstructionMarkup(q);
+ return '<div class="card"><b>Genesis online command</b><p class="small">'+allianceEscape(q?.status||'Connecting…')+'</p>'+(q?.city?'<p>'+allianceEscape(q.city.callsign)+' · '+q.city.x+', '+q.city.y+'</p>':'')+(a?'<div class="row"><span class="pill">Troops '+Number(a.troops)+'</span><span class="pill">Supplies '+Number(a.supplies)+'</span><span class="pill">Wounded '+Number(a.wounded)+'</span><span class="pill">Tech '+Number(q.tier)+'/5</span></div>':'')+(a?'<div class="row"><button data-genesis-command="train" '+(genesisActionBusy?'disabled':'')+'>Daily online training</button><button data-genesis-command="heal" '+(genesisActionBusy||Number(a.wounded)<1?'disabled':'')+'>Heal online troops</button><button data-genesis-command="research" '+(genesisActionBusy||Number(q.tier)>=5?'disabled':'')+'>Upgrade online research</button></div>':'')+'<p class="small">Online balances are server-controlled. Local campaign resources cannot be transferred into PvP yet.</p><div class="row"><button data-act="tab:Shared">World operations</button><button data-genesis-command="refresh">Refresh balances</button></div></div>'+genesisProductionMarkup(q)+genesisSpeedupMarkup(q)+genesisConstructionMarkup(q);
 }
 function updateGenesisCommandPanel(){
  const host=$('genesisCommandPanel');if(host)stableHTML(host,genesisCommandMarkup());
@@ -831,22 +837,24 @@ document.addEventListener('click',async e=>{
  const action=button.dataset.genesisCommand;
  if(action==='refresh'){await refreshGenesisCommand();updateGenesisCommandPanel();return;}
  const building=action.startsWith('build:')?action.slice(6):null;
- const table=building?'afterlight_construction_orders':{train:'afterlight_orders',heal:'afterlight_healing_orders',research:'afterlight_research_orders'}[action];
+ const speed=action.startsWith('speed:')?action.slice(6):null;
+ const table=speed?'afterlight_speedup_actions':building?'afterlight_construction_orders':{train:'afterlight_orders',heal:'afterlight_healing_orders',research:'afterlight_research_orders'}[action];
  const identity=genesisIdentity();if(!table||!identity)return;
  const q=genesisCommand;if(q.identity!==identity||!q.city||!q.army)return;
  if(action==='research'&&!confirm('Upgrade online research to tier '+(q.tier+1)+'? Requires '+(q.tier*2)+' daily training days.'))return;
+ if(speed==='construction'&&!confirm('Use 5 online speedup minutes?'))return;
  if(building&&!confirm('Start online construction using server supplies?'))return;
  if(action==='heal'&&!confirm('Recover up to 10 wounded online troops?'))return;
  genesisActionBusy=true;button.disabled=true;
  try{
   const city=await accountCity(cloudSession.user.id);
   if(identity!==genesisIdentity()||city?.id!==q.city.id)throw Error('Account changed. Reopen headquarters.');
-  await cloudRequest('/rest/v1/'+table,'POST',{base_id:city.id,...(building?{building}:{})},true,{Prefer:'return=minimal'});
+  await cloudRequest('/rest/v1/'+table,'POST',{base_id:city.id,...(building?{building}:speed?{action:speed}:{})},true,{Prefer:'return=minimal'});
   if(identity!==genesisIdentity())return;
   await refreshGenesisCommand();
   if(identity!==genesisIdentity())return;
   shared.version++;
-  gameFeedback(building?'Online construction started':({train:'Online training completed',heal:'Online hospital recovery completed',research:'Online research upgraded'})[action]);
+  gameFeedback(speed?(speed==='daily'?'Daily speedup claimed':'Construction speedup applied'):building?'Online construction started':({train:'Online training completed',heal:'Online hospital recovery completed',research:'Online research upgraded'})[action]);
  }catch(err){if(identity===genesisIdentity())gameFeedback(err.message||'Online action unavailable');}
  finally{genesisActionBusy=false;button.disabled=false;updateGenesisCommandPanel();}
 });
