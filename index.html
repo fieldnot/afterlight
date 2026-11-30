@@ -1905,7 +1905,7 @@ function mountGenesisAtlas(){
  host.redrawAtlas=draw;draw();requestAnimationFrame(draw);
  function scoutCities(force=false){
   const user=cloudSession?.user?.id;
-  const scouting=!!user&&atlasCamera.z>=8;
+  const scouting=!!user;
   const unit=16;
   const bounds=(center,span)=>[
    Math.max(0,Math.floor((center-span/2)/unit)*unit),
@@ -1920,7 +1920,7 @@ function mountGenesisAtlas(){
   if(changed)atlasCities=user&&shared.own?[shared.own]:[];
   const account=host.querySelector('[data-atlas-account]');
   account.innerHTML=!user?'<button data-act="cloud">Sign in to place or scout a city</button>':!shared.own?'<button data-city-register>Place my city on the map</button>':'<strong>'+allianceEscape(shared.own.callsign)+'</strong> · Your city at '+shared.own.x+', '+shared.own.y;
-  if(!scouting){atlasNote=user?'Zoom in to scout cities':'Sign in to scout cities';return;}
+  if(!scouting){atlasNote='Sign in to scout cities';return;}
   if(changed)atlasNote='Scouting area…';
   scoutTimer=setTimeout(async()=>{
    const current=()=>generation===scoutGeneration&&host.isConnected&&cloudSession?.user?.id===user&&genesisLayer==='global';
@@ -1952,7 +1952,7 @@ document.addEventListener('click',e=>{
  if(city){focusAtlasCity(city);$('genesisAtlas')?.redrawAtlas?.();atlasCitySheet(city);}
 });
 window.addEventListener('resize',()=>$('genesisAtlas')?.redrawAtlas?.());
-setInterval(()=>{if(!document.hidden&&tab==='Shared'&&genesisLayer==='global')$('genesisAtlas')?.refreshCities?.();},15000);
+setInterval(()=>{if(!document.hidden&&tab==='Shared'&&genesisLayer==='global')$('genesisAtlas')?.refreshCities?.();},3000);
 // Lightweight regional city polling; do not reload terrain or battle data on every tick.
 let regionCityPollBusy=false;
 async function pollRegionCities(){
@@ -1980,7 +1980,7 @@ async function pollRegionCities(){
  }catch(err){/* keep the existing map during transient failures */}
  finally{regionCityPollBusy=false;}
 }
-setInterval(pollRegionCities,15000);
+setInterval(pollRegionCities,3000);
 let observedConstructionEnd=null,observedConstructionIdentity=null;
 setInterval(()=>{
  if(document.hidden||!cloudSession||tab!=='HQ')return;
@@ -1992,7 +1992,7 @@ setInterval(()=>{
  updateGenesisCommandPanel();
 },1000);
 setInterval(()=>{if(tab==='HQ'&&!document.hidden)refreshGenesisCommand().then(updateGenesisCommandPanel);},8000);
-window.addEventListener('online',()=>{pollRegionCities();$('genesisAtlas')?.refreshCities?.();});
+window.addEventListener('online',()=>{retryGenesisPlacement();pollRegionCities();$('genesisAtlas')?.refreshCities?.();});
 function setGenesisLayer(id){if(!['close','region','global'].includes(id))return;genesisLayer=id;const panel=document.getElementById('sharedWorld');if(!panel)return;panel.dataset.layer=id;const atlas=$('genesisAtlas');if(atlas){atlas.hidden=id!=='global';if(id==='global'&&atlas.dataset.ready!=='1')atlas.dataset.ready='';}if(id==='global'){clearWorld3();mountGenesisAtlas();}else if(!world3&&world3On&&$('world3host'))mountWorld3();panel.querySelectorAll('[data-genesislayer]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.genesislayer===id)));if(world3&&id!=='global'){world3.reset();if(id==='close')world3.zoom(2.2);}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-genesislayer]');if(b)setGenesisLayer(b.dataset.genesislayer);});
 let patrolWave=Math.floor(Date.now()/600000);
@@ -2154,6 +2154,14 @@ async function ensureGenesisCity(user,requestedName){
  genesisPlacementPending={user,promise};
  try{return await promise;}finally{if(genesisPlacementPending?.promise===promise)genesisPlacementPending=null;}
 }
+let placementRetryBusy=false;
+async function retryGenesisPlacement(){
+ if(placementRetryBusy||document.hidden||!cloudSession||genesisPlacementPending||shared.busy)return;
+ const user=cloudSession.user.id,identity=genesisIdentity();
+ placementRetryBusy=true;
+ try{const city=await accountCity(user);if(identity!==genesisIdentity())return;if(!city)await connectGenesisCity(user);else if(shared.own?.id!==city.id){shared.own=city;shared.version++;if(tab==='Shared')renderSharedWorld();}}catch{}finally{placementRetryBusy=false;}
+}
+setInterval(()=>{if(cloudSession&&!shared.own)retryGenesisPlacement();},5000);
 async function connectGenesisCity(user){
  try{
   const city=await ensureGenesisCity(user);
@@ -2303,7 +2311,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-clou
  setTimeout(autoCloudBackup,5000);
  setTimeout(refreshGenesisCommand,3000);
  window.addEventListener('online',autoCloudBackup);
- document.addEventListener('visibilitychange',()=>{if(document.hidden){save();autoCloudBackup();}else{render();autoCloudBackup();refreshGenesisCommand();refreshAllianceLive(true);pollRegionCities();$('genesisAtlas')?.refreshCities?.();}});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){save();autoCloudBackup();}else{render();retryGenesisPlacement();autoCloudBackup();refreshGenesisCommand();refreshAllianceLive(true);pollRegionCities();$('genesisAtlas')?.refreshCities?.();}});
  window.addEventListener('pagehide',()=>{save();autoCloudBackup();});
 </script>
 
