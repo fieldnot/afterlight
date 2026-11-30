@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "checkoutEnabled": false,
+  "currency": "USD",
+  "note": "Illustrative US prices; native storefront price is authoritative. No real-money checkout in beta.",
+  "passes": [
+    {
+      "id": "genesis.pass.survivor",
+      "cents": 499,
+      "immediate": 500,
+      "daily": 100,
+      "days": 30,
+      "speedBonus": 0
+    },
+    {
+      "id": "genesis.pass.commander",
+      "cents": 999,
+      "immediate": 1000,
+      "daily": 200,
+      "days": 30,
+      "speedBonus": 10
+    },
+    {
+      "id": "genesis.pass.dominion",
+      "cents": 1999,
+      "immediate": 2000,
+      "daily": 400,
+      "days": 30,
+      "speedBonus": 20
+    }
+  ],
+  "diamonds": [
+    {
+      "id": "genesis.diamonds.100",
+      "quantity": 100,
+      "cents": 99
+    },
+    {
+      "id": "genesis.diamonds.550",
+      "quantity": 550,
+      "cents": 499
+    },
+    {
+      "id": "genesis.diamonds.1200",
+      "quantity": 1200,
+      "cents": 999
+    },
+    {
+      "id": "genesis.diamonds.2600",
+      "quantity": 2600,
+      "cents": 1999
+    },
+    {
+      "id": "genesis.diamonds.7000",
+      "quantity": 7000,
+      "cents": 4999
+    },
+    {
+      "id": "genesis.diamonds.15000",
+      "quantity": 15000,
+      "cents": 9999
+    }
+  ],
+  "dailyDeals": [
+    {
+      "id": "genesis.daily.small",
+      "cents": 99,
+      "quantity": 150
+    },
+    {
+      "id": "genesis.daily.medium",
+      "cents": 299,
+      "quantity": 450
+    },
+    {
+      "id": "genesis.daily.large",
+      "cents": 499,
+      "quantity": 800
+    }
+  ],
+  "resourceExchange": [
+    {
+      "id": "food.0",
+      "resource": "food",
+      "quantity": 10000,
+      "diamonds": 25
+    },
+    {
+      "id": "food.1",
+      "resource": "food",
+      "quantity": 100000,
+      "diamonds": 225
+    },
+    {
+      "id": "food.2",
+      "resource": "food",
+      "quantity": 1000000,
+      "diamonds": 2000
+    },
+    {
+      "id": "water.0",
+      "resource": "water",
+      "quantity": 10000,
+      "diamonds": 25
+    },
+    {
+      "id": "water.1",
+      "resource": "water",
+      "quantity": 100000,
+      "diamonds": 225
+    },
+    {
+      "id": "water.2",
+      "resource": "water",
+      "quantity": 1000000,
+      "diamonds": 2000
+    },
+    {
+      "id": "energy.0",
+      "resource": "energy",
+      "quantity": 10000,
+      "diamonds": 25
+    },
+    {
+      "id": "energy.1",
+      "resource": "energy",
+      "quantity": 100000,
+      "diamonds": 225
+    },
+    {
+      "id": "energy.2",
+      "resource": "energy",
+      "quantity": 1000000,
+      "diamonds": 2000
+    },
+    {
+      "id": "alloy.0",
+      "resource": "alloy",
+      "quantity": 10000,
+      "diamonds": 25
+    },
+    {
+      "id": "alloy.1",
+      "resource": "alloy",
+      "quantity": 100000,
+      "diamonds": 225
+    },
+    {
+      "id": "alloy.2",
+      "resource": "alloy",
+      "quantity": 1000000,
+      "diamonds": 2000
+    },
+    {
+      "id": "supplies.0",
+      "resource": "supplies",
+      "quantity": 10000,
+      "diamonds": 25
+    },
+    {
+      "id": "supplies.1",
+      "resource": "supplies",
+      "quantity": 100000,
+      "diamonds": 225
+    },
+    {
+      "id": "supplies.2",
+      "resource": "supplies",
+      "quantity": 1000000,
+      "diamonds": 2000
+    },
+    {
+      "id": "parts.0",
+      "resource": "parts",
+      "quantity": 10,
+      "diamonds": 25
+    },
+    {
+      "id": "parts.1",
+      "resource": "parts",
+      "quantity": 100,
+      "diamonds": 225
+    },
+    {
+      "id": "parts.2",
+      "resource": "parts",
+      "quantity": 1000,
+      "diamonds": 2000
+    },
+    {
+      "id": "manuals.0",
+      "resource": "manuals",
+      "quantity": 10,
+      "diamonds": 25
+    },
+    {
+      "id": "manuals.1",
+      "resource": "manuals",
+      "quantity": 100,
+      "diamonds": 225
+    },
+    {
+      "id": "manuals.2",
+      "resource": "manuals",
+      "quantity": 1000,
+      "diamonds": 2000
+    }
+  ],
+  "speedups": [
+    {
+      "id": "construction.5",
+      "type": "construction",
+      "minutes": 5,
+      "diamonds": 5
+    },
+    {
+      "id": "construction.15",
+      "type": "construction",
+      "minutes": 15,
+      "diamonds": 15
+    },
+    {
+      "id": "construction.30",
+      "type": "construction",
+      "minutes": 30,
+      "diamonds": 30
+    },
+    {
+      "id": "construction.60",
+      "type": "construction",
+      "minutes": 60,
+      "diamonds": 60
+    },
+    {
+      "id": "construction.180",
+      "type": "construction",
+      "minutes": 180,
+      "diamonds": 180
+    },
+    {
+      "id": "construction.480",
+      "type": "construction",
+      "minutes": 480,
+      "diamonds": 480
+    },
+    {
+      "id": "construction.1440",
+      "type": "construction",
+      "minutes": 1440,
+      "diamonds": 1440
+    },
+    {
+      "id": "research.5",
+      "type": "research",
+      "minutes": 5,
+      "diamonds": 5
+    },
+    {
+      "id": "research.15",
+      "type": "research",
+      "minutes": 15,
+      "diamonds": 15
+    },
+    {
+      "id": "research.30",
+      "type": "research",
+      "minutes": 30,
+      "diamonds": 30
+    },
+    {
+      "id": "research.60",
+      "type": "research",
+      "minutes": 60,
+      "diamonds": 60
+    },
+    {
+      "id": "research.180",
+      "type": "research",
+      "minutes": 180,
+      "diamonds": 180
+    },
+    {
+      "id": "research.480",
+      "type": "research",
+      "minutes": 480,
+      "diamonds": 480
+    },
+    {
+      "id": "research.1440",
+      "type": "research",
+      "minutes": 1440,
+      "diamonds": 1440
+    },
+    {
+      "id": "training.5",
+      "type": "training",
+      "minutes": 5,
+      "diamonds": 5
+    },
+    {
+      "id": "training.15",
+      "type": "training",
+      "minutes": 15,
+      "diamonds": 15
+    },
+    {
+      "id": "training.30",
+      "type": "training",
+      "minutes": 30,
+      "diamonds": 30
+    },
+    {
+      "id": "training.60",
+      "type": "training",
+      "minutes": 60,
+      "diamonds": 60
+    },
+    {
+      "id": "training.180",
+      "type": "training",
+      "minutes": 180,
+      "diamonds": 180
+    },
+    {
+      "id": "training.480",
+      "type": "training",
+      "minutes": 480,
+      "diamonds": 480
+    },
+    {
+      "id": "training.1440",
+      "type": "training",
+      "minutes": 1440,
+      "diamonds": 1440
+    },
+    {
+      "id": "healing.5",
+      "type": "healing",
+      "minutes": 5,
+      "diamonds": 5
+    },
+    {
+      "id": "healing.15",
+      "type": "healing",
+      "minutes": 15,
+      "diamonds": 15
+    },
+    {
+      "id": "healing.30",
+      "type": "healing",
+      "minutes": 30,
+      "diamonds": 30
+    },
+    {
+      "id": "healing.60",
+      "type": "healing",
+      "minutes": 60,
+      "diamonds": 60
+    },
+    {
+      "id": "healing.180",
+      "type": "healing",
+      "minutes": 180,
+      "diamonds": 180
+    },
+    {
+      "id": "healing.480",
+      "type": "healing",
+      "minutes": 480,
+      "diamonds": 480
+    },
+    {
+      "id": "healing.1440",
+      "type": "healing",
+      "minutes": 1440,
+      "diamonds": 1440
+    }
+  ]
+}
