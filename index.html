@@ -207,6 +207,15 @@ body .tabs #tabs.tabsInner{grid-template-columns:repeat(6,minmax(0,1fr))!importa
 #cityCallsign{box-sizing:border-box;width:100%;padding:10px;font-size:16px}
 #atlasMatches button{display:flex;align-items:center;justify-content:space-between;width:100%;gap:10px;text-align:left;margin:4px 0}
 #atlasMatches small{white-space:nowrap;color:#bdcbbb}
+</style><style>
+#fieldComms{position:relative;max-width:960px;margin:auto;color:#ede9dc;background:#142022;border:1px solid #596055;border-radius:7px}
+#fieldComms[hidden],#fieldComms [hidden]{display:none}
+#fieldComms summary{display:flex;align-items:center;gap:9px;padding:7px 10px;cursor:pointer;min-height:34px}
+#fieldComms summary strong{color:#edca80;font-size:.8rem}#fieldLatest{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.84rem}
+#fieldDrawer{position:absolute;bottom:100%;left:0;right:0;background:#152225;border:1px solid #647369;padding:10px;border-radius:8px}
+#fieldLog{max-height:25dvh;overflow:auto;overflow-wrap:anywhere}#fieldLog p{margin:4px 0;font-size:.9rem}#fieldLog b{color:#a6d5bf}
+#fieldSend{display:flex;gap:6px;margin-top:6px}#fieldSend input{flex:1;min-width:0;padding:8px}body:has(#fieldComms:not([hidden])) main{padding-bottom:calc(140px + env(safe-area-inset-bottom))}
+.sharedBase .settlementArt{display:block;width:56px;height:44px;margin:auto;overflow:visible}
 </style></head>
 <body>
 <div id="bootBanner" role="status" class="bootBanner"><b>AFTERLIGHT</b><span>Initializing Sector 07…</span></div>
@@ -244,6 +253,8 @@ body .tabs #tabs.tabsInner{grid-template-columns:repeat(6,minmax(0,1fr))!importa
 </main>
 
 <div class="tabs">
+ <details id="fieldComms" hidden><summary><strong>Alliance chat</strong><span id="fieldLatest"></span></summary>
+ <div id="fieldDrawer"><div id="fieldLog"></div><button id="fieldJoin" data-act="tab:Alliance">Open Alliance</button><form id="fieldSend" hidden><input aria-label="Alliance message" placeholder="Message your alliance…" maxlength="300" required><button>Send</button></form><small role="status" id="fieldFeedback"></small></div></details>
   <div class="tabsInner" id="tabs"></div>
 </div>
 
@@ -1367,7 +1378,52 @@ function bindEvaChat(){paintEvaChat();const form=$('evaChatForm');if(!form)retur
    if(s.territory.length<1) return 'Deploy your first march to the Supply Depot.';
    return 'Keep pushing chapters, collect dailies, and expand into more sectors.';
  }
+ const fieldChat={owner:null,base:null,group:null,last:0,busy:false,posting:false,seq:0};
+ function clearFieldChat(){
+  Object.assign(fieldChat,{owner:genesisIdentity(),base:null,group:null,last:0,busy:false,posting:false,seq:fieldChat.seq+1});
+  $('fieldLog').replaceChildren();$('fieldSend').reset();$('fieldSend').hidden=true;$('fieldSend').querySelector('button').disabled=false;
+  $('fieldJoin').hidden=false;$('fieldFeedback').textContent='';$('fieldComms').open=false;
+  $('fieldLatest').textContent=fieldChat.owner?'Connecting…':'Sign in to see alliance messages';
+ }
+ async function updateFieldChat(force=false){
+  const q=fieldChat,dock=$('fieldComms'),owner=genesisIdentity();
+  if(q.owner!==owner||!$('fieldLatest').textContent)clearFieldChat();
+  dock.hidden=!['HQ','Shared','World','CampaignMap'].includes(tab);
+  if(dock.hidden){dock.open=false;return;}
+  if(!owner||document.hidden||q.busy||(!force&&Date.now()-q.last<8000))return;
+  q.last=Date.now();q.busy=true;const seq=q.seq;
+  try{
+   const base=q.base||(await cloudRequest('/rest/v1/afterlight_bases?select=id&world_id=eq.1&owner_id=eq.'+encodeURIComponent(cloudSession.user.id),'GET',undefined,true))?.[0]?.id;
+   const membership=base&&(await cloudRequest('/rest/v1/afterlight_memberships?select=alliance_id&base_id=eq.'+encodeURIComponent(base),'GET',undefined,true))?.[0]?.alliance_id;
+   if(seq!==q.seq||owner!==genesisIdentity())return;
+   if(q.group!==membership){$('fieldLog').replaceChildren();$('fieldLatest').textContent='Connecting…';$('fieldSend').reset();}
+   q.base=base;q.group=membership;$('fieldJoin').hidden=!!membership;$('fieldSend').hidden=!membership;
+   if(!membership){$('fieldLatest').textContent='Join an alliance to chat';return;}
+   const rows=await cloudRequest('/rest/v1/afterlight_chat?select=id,body,afterlight_bases(callsign)&alliance_id=eq.'+encodeURIComponent(membership)+'&order=created_at.desc,id.desc&limit=12','GET',undefined,true);
+   if(seq!==q.seq||owner!==genesisIdentity())return;
+   const name=m=>m.afterlight_bases?.callsign||'Alliance member';
+   $('fieldLatest').textContent=rows.length?name(rows[0])+': '+rows[0].body:'No messages yet';
+   const log=$('fieldLog'),stamp=membership+'|'+rows.map(m=>m.id).join(',');
+   if(log.dataset.stamp!==stamp||!log.childNodes.length){
+    log.dataset.stamp=stamp;log.replaceChildren();
+    for(const m of rows.slice().reverse()){const line=document.createElement('p'),author=document.createElement('b');author.textContent=name(m)+' ';line.append(author,document.createTextNode(m.body));log.append(line);}
+    log.scrollTop=log.scrollHeight;
+   }
+  }catch{if(seq===q.seq&&owner===genesisIdentity())$('fieldLatest').textContent='Chat unavailable · retrying';}
+  finally{if(seq===q.seq)q.busy=false;}
+ }
+ $('fieldComms').addEventListener('toggle',()=>{if($('fieldComms').open){const log=$('fieldLog');log.scrollTop=log.scrollHeight;updateFieldChat(true);}});
+ $('fieldSend').onsubmit=async e=>{
+  e.preventDefault();const form=e.currentTarget,input=form.querySelector('input'),button=form.querySelector('button'),body=input.value.trim(),q=fieldChat,seq=q.seq,owner=q.owner;
+  if(!body||!q.group||owner!==genesisIdentity()||q.posting)return;
+  q.posting=true;button.disabled=true;$('fieldFeedback').textContent='';
+  try{await cloudRequest('/rest/v1/afterlight_chat','POST',{alliance_id:q.group,base_id:q.base,body},true,{Prefer:'return=minimal'});
+   if(seq===q.seq&&owner===genesisIdentity()){if(input.value.trim()===body)input.value='';$('fieldFeedback').textContent='Sent';q.last=0;await updateFieldChat(true);}
+  }catch{if(seq===q.seq)$('fieldFeedback').textContent='Couldn’t send. Your message is still here.';}
+  finally{if(seq===q.seq){q.posting=false;button.disabled=false;}}
+ };
  function render(){
+   updateFieldChat();
    const scrolls=[...document.querySelectorAll(".hqWrap,.worldscroll,.heroStrip")].map(e=>[e.className,e.scrollLeft]); const pendingBuild=s.queue?{id:s.queue.id,level:s.l[s.queue.id]||0}:null; tick(); renderTop(); if(pendingBuild&&!s.queue&&(s.l[pendingBuild.id]||0)>pendingBuild.level)gameFeedback((defs.find(d=>d.id===pendingBuild.id)?.name||'Building')+' upgraded · Lv '+s.l[pendingBuild.id]); document.body.classList.toggle('constructionActive',!!s.queue);
    const readyCount=rewardInbox().length;
    stableHTML($('tabs'),['HQ','World','Events','Inventory','Alliance','PvP'].map(t=>{const active=tab===t||(t==='Alliance'&&tab==='AllianceShop')||(t==='HQ'&&['Commanders','Legacy','Missions','AI','Production'].includes(tab))||(t==='World'&&['Surface','Frontier','Shared','Radar','Convoys','CampaignMap'].includes(tab))||(t==='Inventory'&&tab==='Legendary');return `<button class="tabbtn ${active?'active':''}" ${active?'aria-current="page"':''} data-act="tab:${t==='World'?'Shared':t}"><span class="navGlyph">${({HQ:'⌂',World:'◎',Inventory:'▣',Alliance:'♜',PvP:'⚔',Events:'★'})[t]}</span>${t==='HQ'?'Base':t==='World'?'Map':t}${t==='Events'&&readyCount?`<span class="eventBadge">${readyCount}</span>`:''}</button>`}).join(''));
@@ -1747,6 +1803,31 @@ document.addEventListener('toggle',e=>{
 function genesisLayerControls(){return '<div class="genesisLayers" role="group" aria-label="World zoom layer">'+[['close','Close'],['region','Regional'],['global','Global']].map(([id,n])=>'<button data-genesislayer="'+id+'" aria-pressed="'+(genesisLayer===id)+'">'+n+'</button>').join('')+'</div><div class="genesisFinder"><label for="genesisTarget">Find nearby targets · closest first</label><select id="genesisTarget"><option value="all">All targets</option><option value="mine">Resource mines</option><option value="infected">Infected nests</option><option value="patrol">Roaming patrols</option><option value="ruins">Ruins</option><option value="outpost">Outposts</option></select><div id="genesisResults"></div></div>';}
 function updateGenesisFinder(){const select=document.getElementById('genesisTarget'),host=document.getElementById('genesisResults');if(!select||!host)return;select.value=genesisSearch;const e=allianceEscape,targets=[...shared.sites.map(t=>({...t,id:'site:'+t.id}))].filter(t=>genesisSearch==='all'||t.kind===genesisSearch).sort((a,b)=>Math.hypot(a.x-shared.x,a.y-shared.y)-Math.hypot(b.x-shared.x,b.y-shared.y));host.innerHTML=targets.slice(0,12).map(t=>'<button data-shared="inspect:'+e(t.id)+'">'+e(t.name)+' · '+t.x+','+t.y+' · '+Math.round(Math.hypot(t.x-shared.x,t.y-shared.y))+' tiles'+(t.required_troops?' · '+t.required_troops+' troops':'')+(t.kind==='mine'&&Number(t.reward)>0?' · '+Number(t.reward)+' supplies':'')+'</button>').join('')||'<small>No matching targets in this loaded region. Explore another region.</small>';}
 let atlasCamera={x:1024,y:1024,z:1},atlasCities=[],atlasNote='';
+// Roofs, lit walls and shaded walls share one silhouette in both map renderers.
+function settlementFaces(kind){
+ const faces=[['#15201ec9','M-24 5l23 -10 30 10 -24 12z'],['#85775b','M-22 2L0 -9 23 2 0 14z']];
+ function building(x,y,w,h,height,roof){
+  const path=points=>'M'+points.map(([a,b])=>(x+a)+' '+(y+b)).join('L')+'Z';
+  faces.push(['#9b8c71',path([[-w,-height],[0,h-height],[0,h],[-w,0]])],
+   ['#495457',path([[0,h-height],[w,-height],[w,0],[0,h]])],
+   [roof,path([[-w,-height],[0,-h-height],[w,-height],[0,h-height]])]);
+ }
+ const keep=kind==='capital',yard=kind==='depot',camp=kind==='camp';
+ building(-10,0,8,4,4,'#858777');building(10,-1,7,3,6,'#a7997e');
+ building(0,2,keep?11:9,5,yard?6:12,keep?'#d2b783':camp?'#8c7560':'#9caeb0');
+ if(!yard)building(0,-7,5,3,keep?17:7,keep?'#c7ac73':'#a5b4af');
+ building(-11,6,4,2,keep?8:4,'#a4a18b');building(11,5,4,2,keep?9:5,'#aaa487');
+ faces.push(['accent','M-3 -8l6 3v2l-6 -3z'],['#292f2f','M-2 7l3 -1v4l-3 1z']);
+ return faces;
+}
+const settlementModels=new Map();
+function settlementModel(kind){
+ if(!settlementModels.has(kind))settlementModels.set(kind,settlementFaces(kind).map(([fill,d])=>({fill,d,path:new Path2D(d)})));
+ return settlementModels.get(kind);
+}
+function settlementIcon(kind,color){
+ return '<svg class="settlementArt" viewBox="-27 -30 58 48" aria-hidden="true">'+settlementModel(kind).map(f=>'<path d="'+f.d+'" fill="'+(f.fill==='accent'?color:f.fill)+'"/>').join('')+'</svg>';
+}
 const atlasPlaces=[
  {id:'capital',name:'Dominion Citadel',x:1032,y:1032,symbol:'♜',detail:'The capital of Genesis.'},
  {id:'ironhook',name:'Ironhook Depot',x:1017,y:1031,symbol:'⚑',detail:'Contest the depot with your crew.'},
@@ -1926,15 +2007,18 @@ function mountGenesisAtlas(){
   },180);
  }
  let labelBoxes=[];
- function pin(x,y,symbol,color,label){
+ function pin(x,y,symbol,color,label,building){
+  const size=clamp(.60+atlasCamera.z*.025,.60,1.28);
+  if(building){ctx.save();ctx.translate(x,y);ctx.scale(size,size);for(const f of settlementModel(building)){ctx.fillStyle=f.fill==='accent'?color:f.fill;ctx.fill(f.path);}ctx.restore();}else{
   ctx.fillStyle='rgba(12,18,16,.45)';ctx.beginPath();ctx.ellipse(x,y+5,12,8,0,0,Math.PI*2);ctx.fill();
   ctx.fillStyle='#222820';ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,10,0,2*Math.PI);ctx.fill();ctx.stroke();
-  ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillStyle=color;ctx.fillText(symbol,x,y+4);
+  ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillStyle=color;ctx.fillText(symbol,x,y+4);}
+  ctx.textAlign='center';
   if(!label)return;
   ctx.font='600 12px system-ui,sans-serif';
   const width=ctx.measureText(label).width+12;
   const cx=clamp(x,width/2+2,w-width/2-2);
-  for(const top of [y-32,y+13]){
+  for(const top of [building?y-20-26*size:y-32,building?y+15*size:y+13]){
    const left=cx-width/2,right=left+width,bottom=top+18;
    if(top<1||bottom>h-1||labelBoxes.some(b=>left<b.right+2&&right>b.left-2&&top<b.bottom+2&&bottom>b.top-2))continue;
    labelBoxes.push({left,right,top,bottom});
@@ -1991,19 +2075,25 @@ function mountGenesisAtlas(){
   const a=px(place.x),b=py(place.y);
   if(a<0||b<0||a>w||b>h)continue;
   if(place.id==='ironhook'&&atlasCamera.z<10)continue;
-  pin(a,b,place.symbol,'#ffc777',place.name);placePins.push({a,b,place});
+  pin(a,b,place.symbol,'#ffc777',place.name,['capital','ironhook'].includes(place.id)?(place.id==='capital'?'capital':'depot'):null);placePins.push({a,b,place});
  }
  drawn=[];const cells=new Map();for(const city of atlasCities){const a=px(city.x),b=py(city.y);if(a<0||a>w||b<0||b>h)continue;const key=Math.floor(a/18)+','+Math.floor(b/18);if(atlasCamera.z<12&&city.id!==shared.own?.id){const item=cells.get(key);if(item){item.count++;item.members.push(city);continue;}const item2={city,a,b,count:1,members:[city]};cells.set(key,item2);drawn.push(item2);}else drawn.push({city,a,b,count:1});}
+ drawn.sort((a,b)=>a.b-b.b);
  for(const q of drawn){
   const mine=q.city.id===shared.own?.id;
   const npcColor={aggressive:'#ff796d',defensive:'#a6b9ff',economic:'#f2cf65',expansionist:'#c0a2ff'};
-  pin(q.a,q.b,q.count>1?String(q.count):q.city.npc?'⚑':'⌂',q.count>1?'#d5d9d0':mine?'#ffe29a':q.city.npc?(npcColor[q.city.personality]||'#d0baff'):'#85e7ed',q.count>1?q.count+' cities':q.city.callsign+(q.city.npc?' · NPC':''));
+  pin(q.a,q.b,q.count>1?String(q.count):q.city.npc?'⚑':'⌂',q.count>1?'#d5d9d0':mine?'#ffe29a':q.city.npc?(npcColor[q.city.personality]||'#d0baff'):'#85e7ed',q.count>1?q.count+' cities':q.city.callsign+(q.city.npc?' · NPC':''),q.count===1?(q.city.npc?'camp':'base'):null);
  }
  ctx.strokeStyle='#ffdf92';ctx.strokeRect(px(shared.x-16),py(shared.y-16),32*scale,32*scale);ctx.restore();
  status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+genesisZone(atlasCamera.x,atlasCamera.y).name+' · '+genesisZone(atlasCamera.x,atlasCamera.y).mult+'× mine rewards · '+atlasNote+(siteNote?' · '+siteNote:'');
  }
+ function pinDistance(p,q,building){
+  const size=clamp(.60+atlasCamera.z*.025,.60,1.28);
+  const y=building?clamp(p.y,q.b-20*size,q.b+4*size):q.b;
+  return Math.hypot(q.a-p.x,y-p.y);
+ }
  function pickPin(p,list){
-  return list.reduce((best,q)=>{const d=Math.hypot(q.a-p.x,q.b-p.y);return d<17&&(!best||d<best.d)?{...q,d}:best;},null);
+  return list.reduce((best,q)=>{const d=pinDistance(p,q,['capital','ironhook'].includes(q.place?.id));return d<17&&(!best||d<best.d)?{...q,d}:best;},null);
  }
  function zoom(f,x=w/2,y=h/2){stopGlide();const old=Math.min(w,h)/2048*atlasCamera.z;const wx=atlasCamera.x+(x-w/2)/old,wy=atlasCamera.y+(y-h/2)/old;atlasCamera.z=clamp(atlasCamera.z*f,1,64);const ns=Math.min(w,h)/2048*atlasCamera.z;atlasCamera.x=clamp(wx-(x-w/2)/ns,0,2047);atlasCamera.y=clamp(wy-(y-h/2)/ns,0,2047);scheduleDraw();}
  const pts=new Map();let start=null,moved=false;
@@ -2034,7 +2124,7 @@ function mountGenesisAtlas(){
   const now=performance.now(),dt=Math.max(4,now-lastMove);
   vx=clamp((point.x-previous.x)/dt,-2,2);vy=clamp((point.y-previous.y)/dt,-2,2);
   lastMove=now;pts.set(e.pointerId,point);const m=metric();if(Math.hypot(m.x-start.x,m.y-start.y)>4||pts.size>1)moved=true;if(!moved)return;atlasCamera.z=clamp(start.d&&m.d?start.z*m.d/start.d:start.z,1,64);const ns=Math.min(w,h)/2048*atlasCamera.z;atlasCamera.x=clamp(start.cx+(start.x-w/2)/start.scale-(m.x-w/2)/ns,0,2047);atlasCamera.y=clamp(start.cy+(start.y-h/2)/start.scale-(m.y-h/2)/ns,0,2047);scheduleDraw();};
- function end(e){if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);if(pts.size){begin();return;}if(moved&&!pinched&&e.type==='pointerup')releaseGlide();if(!moved&&e.type==='pointerup'){const place=pickPin(p,placePins),site=pickPin(p,sitePins),npc=pickPin(p,npcPins);const hit=drawn.reduce((best,q)=>{const d=Math.hypot(q.a-p.x,q.b-p.y);return d<18&&(!best||d<best.d)?{...q,d}:best;},null);
+ function end(e){if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);if(pts.size){begin();return;}if(moved&&!pinched&&e.type==='pointerup')releaseGlide();if(!moved&&e.type==='pointerup'){const place=pickPin(p,placePins),site=pickPin(p,sitePins),npc=pickPin(p,npcPins);const hit=drawn.reduce((best,q)=>{const d=pinDistance(p,q,q.count===1);return d<18&&(!best||d<best.d)?{...q,d}:best;},null);
  if(npc&&npc.d<Math.min(hit?.d??Infinity,place?.d??Infinity,site?.d??Infinity)){npcSectorSheet(npc.sector);return;}
  if(place&&place.d<(hit?.d??Infinity)&&place.d<=(site?.d??Infinity)){placeSheet(place.place);return;}
  if(site&&site.d<(hit?.d??Infinity)){
@@ -2264,7 +2354,7 @@ function renderSharedWorld(){
  const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const territories=(shared.territories||[]).map(t=>{const l=Math.max(0,(t.sector_x*16-minX)/span*100),r=Math.min(100,((t.sector_x+1)*16-minX)/span*100),top=Math.max(0,(t.sector_y*16-minY)/span*100),bottom=Math.min(100,((t.sector_y+1)*16-minY)/span*100);return r>l&&bottom>top?'<div class="territory2" style="left:'+l+'%;top:'+top+'%;width:'+(r-l)+'%;height:'+(bottom-top)+'%">['+esc(t.afterlight_alliances?.tag||'')+']</div>':'';}).join('');const capital=(shared.landmarks||[]).filter(t=>Math.abs(t.x-shared.x)<=16&&Math.abs(t.y-shared.y)<=16).map(t=>'<div class="capital2" style="left:'+((t.x-minX)/span*100)+'%;top:'+((t.y-minY)/span*100)+'%">♜ '+esc(t.name)+'</div>').join('');const marker=depotMarker();
  const depotPin=Math.abs(marker.x-shared.x)<=16&&Math.abs(marker.y-shared.y)<=16?'<button class="exploration2 storyMarker" data-depot="open" style="left:'+((marker.x-minX)/span*100)+'%;top:'+((marker.y-minY)/span*100)+'%">'+esc(marker.name)+'</button>':'';
- const siteMarks=shared.sites.filter(t=>Math.abs(t.x-shared.x)<=16&&Math.abs(t.y-shared.y)<=16).map(t=>'<button class="exploration2 '+t.kind+'" style="left:'+((t.x-minX)/span*100)+'%;top:'+((t.y-minY)/span*100)+'%" data-shared="inspect:site:'+t.id+'">'+({ruins:'▥',mine:'◆',infected:'☣',patrol:'☠',outpost:'⚑'}[t.kind]||'◇')+' '+esc(t.name)+'</button>').join('');const marks=shared.rows.map(b=>{const x=(b.x-minX)/span*100,y=(b.y-minY)/span*100;if(x<0||x>100||y<0||y>100)return '';return '<button class="sharedBase '+(b.id===me?.id?'mine':'')+'" style="left:'+x+'%;top:'+y+'%" data-shared="inspect:'+esc(b.id)+'"><span>▰</span><b>'+esc((b.allianceTag?'['+b.allianceTag+'] ':'')+b.callsign)+'</b></button>';}).join('');
+ const siteMarks=shared.sites.filter(t=>Math.abs(t.x-shared.x)<=16&&Math.abs(t.y-shared.y)<=16).map(t=>'<button class="exploration2 '+t.kind+'" style="left:'+((t.x-minX)/span*100)+'%;top:'+((t.y-minY)/span*100)+'%" data-shared="inspect:site:'+t.id+'">'+({ruins:'▥',mine:'◆',infected:'☣',patrol:'☠',outpost:'⚑'}[t.kind]||'◇')+' '+esc(t.name)+'</button>').join('');const marks=shared.rows.map(b=>{const x=(b.x-minX)/span*100,y=(b.y-minY)/span*100;if(x<0||x>100||y<0||y>100)return '';return '<button class="sharedBase '+(b.id===me?.id?'mine':'')+'" style="left:'+x+'%;top:'+y+'%" data-shared="inspect:'+esc(b.id)+'">'+settlementIcon('base',b.id===me?.id?'#f4cc76':'#7ddde0')+'<b>'+esc((b.allianceTag?'['+b.allianceTag+'] ':'')+b.callsign)+'</b></button>';}).join('');
  $('view').innerHTML='<div class="panel" id="sharedWorld"><div class="head"><b>S001 · GENESIS</b><span class="pill">Shared world beta</span></div><div class="row world3tools"><button data-act="world3:toggle">'+(world3On?'2D map':'3D map')+'</button><button data-act="world3:out">−</button><button data-act="world3:in">+</button><button data-act="world3:rotate">↻</button><button data-act="world3:reset">Fit</button><button data-minimap="toggle" aria-expanded="false">◎ World overview</button></div><div id="genesisAtlas" hidden></div><div class="row" style="padding:4px 8px"><button data-genesislayer="global">Entire world</button><button data-genesislayer="region">Regional map</button><button data-genesislayer="close">Close view</button></div><div id="world3host" class="world3host" '+(world3On?'':'hidden')+'></div><div id="world2host" class="sharedScroll" '+(world3On?'hidden':'')+'><div class="sharedTerrain">'+regionalScenery(shared.x,shared.y)+territories+capital+siteMarks+marks+(shared.gathering||[]).map(m=>'<span hidden class="convoyPin" data-convoy-pin="'+Number(m.slot)+'"></span>').join('')+depotPin+(story&&Math.abs(story.x-shared.x)<=16&&Math.abs(story.y-shared.y)<=16?'<button class="exploration2 storyMarker" data-genesisstory="1" style="left:'+((story.x-minX)/span*100)+'%;top:'+((story.y-minY)/span*100)+'%">★ '+esc(story.name)+'</button>':'')+'</div></div><div class="body" style="padding:6px 8px"><small>Tap a marker to inspect it · pinch or use the zoom controls</small><div class="row" style="margin-top:5px;gap:5px"><button data-shared="home">⌂ My base</button><button data-shared="nearbySites">◆ Gather</button><button data-shared="findPatrol">⚔ Fight</button><button data-act="tab:CampaignMap">Solo map</button></div>'+(!cloudSession?'<p class="small">New here? Play the solo map without an account, or sign in to explore the shared world.</p><button data-act="cloud">Sign in / create account</button>':!me?'<button data-city-register>Establish your civilization</button>':'')+'</div><div class="mapDock"><button data-campaign-hub>Campaign</button><button data-shared="home">⌂ Home</button><button data-shared="nearbySites">◆ Find mine</button><button data-shared="findPatrol">☣ Hunt infected</button><button data-mapfocus="march">⇄ Marches</button><button data-depot="open">⚑ Depot</button><button data-maprally="dock">⚑ Rally</button><button data-genesisstory="1">★ Story</button></div>'+supplyDispatches()+'<p id="sharedStatus" role="status">'+esc(shared.status)+'</p><details class="mapManage mapNavigation" id="genesisNav"><summary>Navigate &amp; find targets · coordinates '+shared.x+', '+shared.y+'</summary>'+genesisOverview()+genesisLayerControls()+'<div class="body"><p class="small">Choose a region · coordinates '+shared.x+', '+shared.y+' · 2,048 × 2,048 world</p><div class="row"><button data-shared="west">←</button><button data-shared="north">↑</button><button data-shared="south">↓</button><button data-shared="east">→</button><button data-shared="jump">Go to coordinates</button><button data-shared="capital">Citadel</button><button data-shared="claim">Claim current sector</button></div></div></details><details class="worldGroup" id="mapOperations"><summary>Marches &amp; army</summary><div class="body">'+gatheringPanel()+'<div class="row">'+'<button data-shared="train">Train +10 / +100 supplies</button><button data-shared="heal">Hospital · Heal up to 10</button><button data-shared="research">Research upgrade</button><button data-shared="heroes">Online commanders</button><button data-shared="resolve">Resolve arrived battles</button><button data-shared="reports">Battle reports</button><button data-shared="marches">March log</button>'+'</div><p class="small">Gold routes: outgoing · red routes: incoming · blue rings: starter shield. Routes are visible when both endpoints are in the loaded region. March beta: one launch per UTC day, both bases must be outside starter protection. Resolve arrived battles to record victories and casualties. Victories can transfer up to 50 supplies; the first 300 are protected. Territorial conquest is not enabled. Local progression stays separate.</p></div></details><details class="worldGroup genesisOperations" id="genesisOps"><summary>Raids, exploration &amp; rankings</summary><div class="body">'+bossPanel()+equipmentPanel()+competitionPanel()+seasonPanel()+explorationPanel()+infectedPanel()+'</div></details><details class="worldGroup" id="genesisCampaign"><summary>Campaign &amp; districts</summary><div class="genesisQuick"><button data-act="tab:CampaignMap">▥ Story campaign</button><button data-act="tab:Missions">★ Story tasks</button><button data-act="tab:Surface">Surface districts</button><button data-act="tab:Frontier">Frontier operations</button></div></details><details class="worldGroup" id="genesisCommand"><summary>Command center &amp; player account</summary><div class="body">'+(shared.army?'<div class="row"><span class="pill">Available troops: '+shared.army.troops+'</span><span class="pill">Wins: '+shared.army.wins+'</span><span class="pill">Losses: '+shared.army.losses+'</span><span class="pill">Wounded: '+shared.army.wounded+'</span><span class="pill">Supplies: '+shared.army.supplies+'</span><span class="pill">Tech tier '+shared.researchTier+'/5</span></div>':'')+'<div class="row"><button data-act="cloud">Player account</button><button data-city-register>Establish civilization</button><button data-shared="refresh">Refresh region</button></div></div></details></div>';for(const group of document.querySelectorAll('#sharedWorld details[id]'))group.open=openWorldGroups.has(group.id);const miniToggle=document.querySelector('[data-minimap="toggle"]');const miniNav=$('genesisNav');if(miniToggle&&miniNav){miniToggle.setAttribute('aria-expanded',String(miniNav.open));miniToggle.onclick=()=>{miniNav.open=!miniNav.open;miniToggle.setAttribute('aria-expanded',String(miniNav.open));if(miniNav.open)miniNav.scrollIntoView({block:'nearest',behavior:'auto'});};miniNav.addEventListener('toggle',()=>miniToggle.setAttribute('aria-expanded',String(miniNav.open)));}const radar=document.querySelector('.genesisRadar');radar?.addEventListener('click',async e=>{if(e.target.closest('button')||shared.busy||!cloudSession)return;const r=radar.getBoundingClientRect();shared.x=Math.max(0,Math.min(2047,Math.round((e.clientX-r.left)/r.width*2047)));shared.y=Math.max(0,Math.min(2047,Math.round((e.clientY-r.top)/r.height*2047)));document.querySelector('[data-shared="refresh"]')?.click();});const navHost=$('world2host');if(navHost){let origin=null;navHost.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;origin={x:e.clientX,y:e.clientY};});navHost.addEventListener('pointercancel',()=>origin=null);navHost.addEventListener('pointerup',e=>{if(!origin)return;const dx=e.clientX-origin.x,dy=e.clientY-origin.y;origin=null;if(Math.max(Math.abs(dx),Math.abs(dy))<55||shared.busy||!cloudSession)return;const dir=Math.abs(dx)>Math.abs(dy)?(dx>0?'west':'east'):(dy>0?'north':'south');document.querySelector('[data-shared="'+dir+'"]')?.click();});}setGenesisLayer(genesisLayer);updateGenesisFinder();mountWorld3();
 }
 let nextWorldCamera=null;
