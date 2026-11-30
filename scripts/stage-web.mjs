@@ -1,6 +1,8 @@
 import { mkdir, copyFile, cp, stat } from 'node:fs/promises';
 await mkdir('dist',{recursive:true});
-for(const file of ['index.html','city3d.js','world3d.js']) await copyFile(file,'dist/'+file);
+for(const file of ['index.html','city3d.js','world3d.js','commercial-shop.js']) await copyFile(file,'dist/'+file);
+await mkdir('dist/store',{recursive:true});
+await copyFile('store/commercial-catalog.json','dist/store/commercial-catalog.json');
 await cp('support','dist/support',{recursive:true});
 const art=await stat('genesis-art').catch(e=>{if(e.code==='ENOENT')return null;throw e;});
 if(art?.isDirectory()) await cp('genesis-art','dist/genesis-art',{recursive:true});
