@@ -779,15 +779,34 @@ async function refreshGenesisCommand(){
   if(identity!==genesisIdentity())return;
   if(!city){genesisCommand={identity,city:null,army:null,tier:null,status:'City registration pending'};return;}
   const filter='?base_id=eq.'+encodeURIComponent(city.id);
+  // Initialize once; subsequent updates collect elapsed production using the server clock.
+  let production=null;
+  try{
+   const clocks=await cloudRequest('/rest/v1/afterlight_production_clock'+filter+'&select=base_id,collected_at,last_reward','GET',undefined,true);
+   if(identity!==genesisIdentity())return;
+   if(!clocks?.length){
+    try{await cloudRequest('/rest/v1/afterlight_production_clock','POST',{base_id:city.id},true,{Prefer:'return=minimal'});}catch(err){if(err.code!=='23505')throw err;}
+   }
+   if(identity!==genesisIdentity())return;
+   const rows=await cloudRequest('/rest/v1/afterlight_production_clock'+filter,'PATCH',{base_id:city.id},true,{Prefer:'return=representation'});
+   production=rows?.[0]||null;
+  }catch(err){if(identity!==genesisIdentity())return;}
   const [army,tech,construction]=await Promise.all([
    cloudRequest('/rest/v1/afterlight_armies'+filter+'&select=troops,wounded,supplies,wins,losses','GET',undefined,true),
    cloudRequest('/rest/v1/afterlight_research'+filter+'&select=tier','GET',undefined,true),
    cloudRequest('/rest/v1/afterlight_construction_orders'+filter+'&select=building,target_level,cost,started_at,ready_at&order=ready_at.desc&limit=180','GET',undefined,true)
   ]);
   if(identity!==genesisIdentity())return;
-  genesisCommand={identity,city,army:army?.[0]||null,tier:tech?.[0]?.tier||1,construction:construction||[],status:'Connected'};
+  genesisCommand={identity,city,army:army?.[0]||null,tier:tech?.[0]?.tier||1,construction:construction||[],production,status:'Connected'};
  }catch(err){if(identity===genesisIdentity())genesisCommand={identity,city:null,army:null,tier:null,status:'Connection unavailable · retry shortly'};}
  finally{genesisCommandBusy=false;}
+}
+function genesisProductionMarkup(q){
+ if(!q?.army)return '';
+ const orders=q.construction||[],now=Date.now();
+ const level=id=>Math.max(1,...orders.filter(o=>o.building===id&&Date.parse(o.ready_at)<=now).map(o=>Number(o.target_level)));
+ const rate=level('forge'),cap=1000+1000*level('core'),balance=Number(q.army.supplies)||0;
+ return '<div class="card"><h3>Online supply production</h3><p>'+rate+' supply/min · '+(rate*60)+' per hour · up to 8 hours offline</p><div class="progress"><i style="width:'+Math.min(100,balance/cap*100)+'%"></i></div><p>'+balance+' / '+cap+' passive storage threshold</p><p class="small">'+(q.production?'Production collected automatically when HQ refreshes. Last collection: '+new Date(q.production.collected_at).toLocaleTimeString():'Production connection pending')+'</p><p class="small">Forge upgrades increase output; HQ upgrades raise passive storage. Existing gathering and battle rewards may exceed this threshold.</p><div class="row"><button data-genesis-command="refresh">Collect / refresh</button><button data-act="tab:Shared">Gather on world map</button></div></div>';
 }
 function genesisConstructionMarkup(q){
  if(!q?.army)return '';
@@ -802,7 +821,7 @@ function genesisConstructionMarkup(q){
 function genesisCommandMarkup(){
  if(!cloudSession)return '<div class="card"><b>Genesis online command</b><p>Sign in to connect your city to the shared world.</p><button data-act="cloud">Player account</button></div>';
  const q=genesisCommand.identity===genesisIdentity()?genesisCommand:null,a=q?.army;
- return '<div class="card"><b>Genesis online command</b><p class="small">'+allianceEscape(q?.status||'Connecting…')+'</p>'+(q?.city?'<p>'+allianceEscape(q.city.callsign)+' · '+q.city.x+', '+q.city.y+'</p>':'')+(a?'<div class="row"><span class="pill">Troops '+Number(a.troops)+'</span><span class="pill">Supplies '+Number(a.supplies)+'</span><span class="pill">Wounded '+Number(a.wounded)+'</span><span class="pill">Tech '+Number(q.tier)+'/5</span></div>':'')+(a?'<div class="row"><button data-genesis-command="train" '+(genesisActionBusy?'disabled':'')+'>Daily online training</button><button data-genesis-command="heal" '+(genesisActionBusy||Number(a.wounded)<1?'disabled':'')+'>Heal online troops</button><button data-genesis-command="research" '+(genesisActionBusy||Number(q.tier)>=5?'disabled':'')+'>Upgrade online research</button></div>':'')+'<p class="small">Online balances are server-controlled. Local campaign resources cannot be transferred into PvP yet.</p><div class="row"><button data-act="tab:Shared">World operations</button><button data-genesis-command="refresh">Refresh balances</button></div></div>'+genesisConstructionMarkup(q);
+ return '<div class="card"><b>Genesis online command</b><p class="small">'+allianceEscape(q?.status||'Connecting…')+'</p>'+(q?.city?'<p>'+allianceEscape(q.city.callsign)+' · '+q.city.x+', '+q.city.y+'</p>':'')+(a?'<div class="row"><span class="pill">Troops '+Number(a.troops)+'</span><span class="pill">Supplies '+Number(a.supplies)+'</span><span class="pill">Wounded '+Number(a.wounded)+'</span><span class="pill">Tech '+Number(q.tier)+'/5</span></div>':'')+(a?'<div class="row"><button data-genesis-command="train" '+(genesisActionBusy?'disabled':'')+'>Daily online training</button><button data-genesis-command="heal" '+(genesisActionBusy||Number(a.wounded)<1?'disabled':'')+'>Heal online troops</button><button data-genesis-command="research" '+(genesisActionBusy||Number(q.tier)>=5?'disabled':'')+'>Upgrade online research</button></div>':'')+'<p class="small">Online balances are server-controlled. Local campaign resources cannot be transferred into PvP yet.</p><div class="row"><button data-act="tab:Shared">World operations</button><button data-genesis-command="refresh">Refresh balances</button></div></div>'+genesisProductionMarkup(q)+genesisConstructionMarkup(q);
 }
 function updateGenesisCommandPanel(){
  const host=$('genesisCommandPanel');if(host)stableHTML(host,genesisCommandMarkup());
