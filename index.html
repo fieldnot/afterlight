@@ -1778,6 +1778,7 @@ function focusAtlasCity(city){
 }
 function atlasCitySheet(city){
  const esc=allianceEscape,mine=city.id===shared.own?.id;
+ if(city.npc){openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+esc(city.callsign)+'</h2><p>NPC civilization · '+esc(city.personality)+' · '+city.x+', '+city.y+'</p><div class="card"><b>Headquarters Lv '+Number(city.hq)+'</b><p>Troops '+Number(city.troops)+' · Defense '+Number(city.defense)+'</p><p>Supplies '+Number(city.supplies)+' · Research Lv '+Number(city.research)+'</p><p>Latest action: '+esc(city.last_action)+'</p></div><p class="small">Autonomous faction · combat not enabled yet.</p>');return;}
  const shield=Math.max(Date.parse(city.shield_until)||0,Date.parse(shared.own?.shield_until)||0)>Date.now();
  const info=mine?'Your civilization':!shared.own?'Place your city to plan a march':shield?'Starter shield active':'Available for a march';
  openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+esc(city.callsign)+'</h2><p>'+ info+' · '+city.x+', '+city.y+'</p>'+(!mine&&shared.own&&!shield?'<button data-shared="inspect:'+esc(city.id)+'">Plan attack</button>':!shared.own?'<button data-city-register>Place my city</button>':''));
@@ -1873,7 +1874,8 @@ function mountGenesisAtlas(){
  drawn=[];const cells=new Map();for(const city of atlasCities){const a=px(city.x),b=py(city.y);if(a<0||a>w||b<0||b>h)continue;const key=Math.floor(a/18)+','+Math.floor(b/18);if(atlasCamera.z<12&&city.id!==shared.own?.id){const item=cells.get(key);if(item){item.count++;item.members.push(city);continue;}const item2={city,a,b,count:1,members:[city]};cells.set(key,item2);drawn.push(item2);}else drawn.push({city,a,b,count:1});}
  for(const q of drawn){
   const mine=q.city.id===shared.own?.id;
-  pin(q.a,q.b,q.count>1?String(q.count):'⌂',mine?'#ffe29a':'#85e7ed',q.count>1?q.count+' cities':q.city.callsign);
+  const npcColor={aggressive:'#ff796d',defensive:'#a6b9ff',economic:'#f2cf65',expansionist:'#c0a2ff'};
+  pin(q.a,q.b,q.count>1?String(q.count):q.city.npc?'⚑':'⌂',q.count>1?'#d5d9d0':mine?'#ffe29a':q.city.npc?(npcColor[q.city.personality]||'#d0baff'):'#85e7ed',q.count>1?q.count+' cities':q.city.callsign+(q.city.npc?' · NPC':''));
  }
  ctx.strokeStyle='#ffdf92';ctx.strokeRect(px(shared.x-16),py(shared.y-16),32*scale,32*scale);ctx.restore();
  status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+genesisZone(atlasCamera.x,atlasCamera.y).name+' · '+genesisZone(atlasCamera.x,atlasCamera.y).mult+'× mine rewards · '+atlasNote+(siteNote?' · '+siteNote:'');
@@ -1928,9 +1930,12 @@ function mountGenesisAtlas(){
    try{
     const rows=await cloudRequest('/rest/v1/afterlight_bases?select=id,callsign,x,y,shield_until&world_id=eq.1&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom+'&order=x.asc,y.asc&limit=201','GET',undefined,true);
     if(!current())return;
-    atlasCities=rows.slice(0,200);
+    let npcs=[];
+    try{npcs=await cloudRequest('/rest/v1/afterlight_npc_factions?select=id,name,personality,x,y,hq,troops,supplies,defense,research,last_action&world_id=eq.1&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom,'GET',undefined,true)||[];}catch{}
+    if(!current())return;
+    atlasCities=[...rows.slice(0,200),...npcs.map(n=>({...n,id:'npc:'+n.id,callsign:n.name,npc:true}))];
     if(shared.own&&!atlasCities.some(city=>city.id===shared.own.id))atlasCities.push(shared.own);
-    atlasNote=rows.length>200?'Dense area · zoom in for more cities':rows.length?'Tap a city to inspect it':'No cities spotted in this area';
+    atlasNote=rows.length>200?'Dense area · zoom in for more cities':atlasCities.length?'Tap a city to inspect it · flags are NPC factions':'No cities spotted in this area';
    }catch{if(current())atlasNote='Scouting unavailable · move or try again shortly';}
    if(current())scheduleDraw();
   },180);
