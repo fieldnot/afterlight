@@ -60,3 +60,22 @@ do $$ begin
 end $$;
 reset role;
 select 'Commercial transaction assertions passed' as result;
+
+
+-- Ranking fixture: recorded losses are not permanent kills.
+create table public.afterlight_battle_reports(march_id uuid primary key,attacker_id uuid,defender_id uuid,attacker_losses integer,defender_losses integer);
+create table public.afterlight_rankings(base_id uuid primary key,world_id integer,callsign text,score integer);
+grant select on public.afterlight_battle_reports,public.afterlight_rankings to service_role;
+insert into public.afterlight_rankings values ('10000000-0000-0000-0000-000000000001',1,'Test One',500),('10000000-0000-0000-0000-000000000002',1,'Test Two',800);
+insert into public.afterlight_battle_reports values (gen_random_uuid(),'10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002',4,12);
+\ir ../supabase/drafts/commercial_rankings.sql
+set role service_role;
+do $$ begin
+ if (select strength_rank from genesis_private.player_competition where callsign='Test Two')<>1 then raise exception 'Strength rank incorrect'; end if;
+ if (select recorded_enemy_losses from genesis_private.player_competition where callsign='Test One')<>12 then raise exception 'Loss aggregation incorrect'; end if;
+ if (select strength_proxy from genesis_private.alliance_competition where tag='TEST')<>500 then raise exception 'Alliance strength incorrect'; end if;
+ if (select technology_levels from genesis_private.alliance_competition where tag='TEST')<>1 then raise exception 'Alliance technology incorrect'; end if;
+ if (select proposed_capacity from genesis_private.alliance_competition where tag='TEST')<>30 then raise exception 'Alliance capacity incorrect'; end if;
+end $$;
+reset role;
+select 'Commercial ranking assertions passed' as result;
