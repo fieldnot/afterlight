@@ -221,6 +221,18 @@ body .tabs #tabs.tabsInner{grid-template-columns:repeat(6,minmax(0,1fr))!importa
 #worldOrders button{flex:1;min-width:0;padding:7px 2px;border-radius:5px;color:#e9debf;background:#283732;font-size:13px}
 body:has(#sharedWorld) main{padding-bottom:calc(178px + env(safe-area-inset-bottom))}
 .atlasStage{position:relative}.atlasTraffic{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+</style><style>
+#fieldBrief{display:none}body:has(#sharedWorld) #fieldBrief{display:flex;max-width:960px;margin:0 auto 3px;gap:4px}
+#fieldBrief button{background:#142321ed;border:1px solid #536558;color:#e9e4ce;text-align:left;padding:5px 9px;font-size:13px}
+#fieldObjective{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fieldRail{position:absolute;top:8px;right:6px;display:grid;gap:6px}.fieldRail button{background:#172720ef;color:#f6dfab;padding:6px 8px;font-size:13px;box-shadow:0 2px 5px #0006}
+#marchFormation label{display:block;margin:12px 0}#marchFormation select{display:block;width:100%;padding:10px;color:#f2ecda;background:#273831;border:1px solid #697665;border-radius:6px}#marchFormation output{display:block;margin-top:8px}
+#fieldSupplyList article{margin:8px 0}.fieldGiftRow{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid #42554a}
+body:has(#sharedWorld) main{padding-bottom:calc(210px + env(safe-area-inset-bottom))}
+</style><style>
+.fieldInset{position:absolute;top:8px;left:8px;width:64px;height:64px;padding:0;overflow:hidden;background-color:#42583d;background-size:cover;border:1px solid #d2b47d;border-radius:4px;opacity:.94}
+.fieldInset i{position:absolute;display:block;border:1px solid #fff2bc;background:#f7cf7428;pointer-events:none;min-width:3px;min-height:3px}
+.atlasTools [aria-pressed="true"]{border-color:#eed299;color:#ffe5ab}
 </style></head>
 <body>
 <div id="bootBanner" role="status" class="bootBanner"><b>AFTERLIGHT</b><span>Initializing Sector 07…</span></div>
@@ -258,6 +270,7 @@ body:has(#sharedWorld) main{padding-bottom:calc(178px + env(safe-area-inset-bott
 </main>
 
 <div class="tabs">
+ <div id="fieldBrief"><button data-genesisstory="1" id="fieldObjective">Story objective</button><button data-field-order="squads" id="fieldSquads">Squads</button></div>
  <div id="worldOrders" aria-label="World commands"><button data-field-order="build">Build</button><button data-shared="nearbySites">Gather</button><button data-shared="findPatrol">Fight</button><button data-maprally="dock">Rally</button><button data-field-order="more">More</button></div>
  <details id="fieldComms" hidden><summary><strong>Alliance chat</strong><span id="fieldLatest"></span></summary>
  <div id="fieldDrawer"><div id="fieldLog"></div><button id="fieldJoin" data-act="tab:Alliance">Open Alliance</button><form id="fieldSend" hidden><input aria-label="Alliance message" placeholder="Message your alliance…" maxlength="300" required><button>Send</button></form><small role="status" id="fieldFeedback"></small></div></details>
@@ -492,9 +505,21 @@ const intelSignals=[
  {name:'Drone wreck',icon:'⚙',x:18,y:65,desc:'Recover usable equipment components.',loot:{parts:2},cost:20}
 ];
 function intelClaims(){return s.intelDay===dayKey()&&Array.isArray(s.intelClaims)?s.intelClaims:[];}
-function radarPanel(){
+function pendingRadar(){
  const claimed=intelClaims();
- return '<div class="panel"><div class="head"><b>EVA · INTELLIGENCE RADAR</b><span class="pill">'+claimed.length+'/4 cleared</span></div><div class="body"><p>Daily signals · Energy '+fmt(s.res.energy)+'</p><div class="intelRadar"><div class="radarSweep"></div><span class="radarHome">◈</span>'+intelSignals.map((t,i)=>'<button class="radarPin '+(claimed.includes(i)?'cleared':'')+'" style="left:'+t.x+'%;top:'+t.y+'%" data-intel="'+i+'" aria-label="'+t.name+'">'+t.icon+'</button>').join('')+'</div><p class="small">Select a signal to inspect and dispatch a reconnaissance team. Resets daily. Local PvE.</p><div class="row"><button data-act="tab:World">World map</button><button data-act="tab:Convoys">Supply convoys</button></div></div></div>';
+ return intelSignals.map((t,i)=>({t,i})).filter(({i})=>!claimed.includes(i));
+}
+function resolveRadar(indices){
+ const pending=pendingRadar().filter(({i})=>indices.includes(i));
+ const cost=pending.reduce((total,{t})=>total+t.cost,0);
+ if(!pending.length||!spend({energy:cost}))return 0;
+ if(s.intelDay!==dayKey()){s.intelDay=dayKey();s.intelClaims=[];}
+ for(const {i,t} of pending){(s.intelClaims??=[]).push(i);reward(t.loot);}
+ return pending.length;
+}
+function radarPanel(){
+ const claimed=intelClaims(),pending=pendingRadar(),total=pending.reduce((n,row)=>n+row.t.cost,0);
+ return '<div class="panel"><div class="head"><b>EVA · INTELLIGENCE RADAR</b><span class="pill">'+claimed.length+'/4 cleared</span></div><div class="body"><p>Daily signals · Energy '+fmt(s.res.energy)+'</p><div class="intelRadar"><div class="radarSweep"></div><span class="radarHome">◈</span>'+intelSignals.map((t,i)=>'<button class="radarPin '+(claimed.includes(i)?'cleared':'')+'" style="left:'+t.x+'%;top:'+t.y+'%" data-intel="'+i+'" aria-label="'+t.name+'">'+t.icon+'</button>').join('')+'</div><p class="small">Select a signal to inspect and dispatch a reconnaissance team. Resets daily. Local PvE.</p><button data-radar-all '+(!pending.length||s.res.energy<total?'disabled':'')+'>Deploy to all · '+total+' energy</button><div class="row"><button data-act="tab:World">World map</button><button data-act="tab:Convoys">Supply convoys</button></div></div></div>';
 }
 function intelSheet(i){const t=intelSignals[i];if(!t)return;const done=intelClaims().includes(i);openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+t.name+'</h2><p>'+t.desc+'</p><p>Cost: '+t.cost+' energy · Reward: '+Object.entries(t.loot).map(([k,v])=>v+' '+k).join(' · ')+'</p><button data-intel-claim="'+i+'" '+(done||s.res.energy<t.cost?'disabled':'')+'>'+(done?'Signal cleared':'Resolve signal')+'</button>');}
 const convoyRoutes=[{name:'Relief corridor',duration:90000,cost:30,loot:{food:220,water:150}},{name:'Industrial route',duration:180000,cost:45,loot:{alloy:300,parts:1}},{name:'Frontier supply line',duration:300000,cost:60,loot:{energy:300,diamond:10}},{name:'Medical transport',duration:120000,cost:35,loot:{food:150,manuals:1}}];
@@ -504,9 +529,13 @@ function convoyPanel(){
  return '<div class="panel"><div class="head"><b>SUPPLY CONVOY COMMAND</b><span class="pill">'+used+'/4 daily dispatches</span></div><div class="body"><p>Requires Core 2 and four healthy guards. Two civilian transports may travel at once. No troop losses.</p><div class="convoyRoad">'+active.map(x=>{const p=Math.max(0,Math.min(100,(Date.now()-x.start)/(x.end-x.start)*100));return '<div class="convoyLane"><span style="left:'+p+'%">▰</span><small>'+convoyRoutes[x.route]?.name+'</small></div>';}).join('')+(active.length?'':'<p>TRANSPORTS READY</p>')+'</div>'+active.map(x=>'<div class="card"><b>'+convoyRoutes[x.route]?.name+'</b><p>'+timeLeft(x.end)+'</p><button data-transport="claim:'+x.id+'" '+(Date.now()<x.end?'disabled':'')+'>Collect delivery</button></div>').join('')+convoyRoutes.map((t,i)=>'<div class="skillline"><b>'+t.name+'</b><p>'+Math.round(t.duration/60000*10)/10+' min · '+t.cost+' energy · '+Object.entries(t.loot).map(([k,v])=>v+' '+k).join(' · ')+'</p><button data-transport="send:'+i+'" '+(used>=4||active.length>=2||s.l.core<2||s.guards-s.injured<4||s.res.energy<t.cost?'disabled':'')+'>Dispatch transport</button></div>').join('')+'</div></div>';
 }
 document.addEventListener('click',e=>{
- const b=e.target.closest('[data-intel],[data-intel-claim],[data-transport],[data-immersion]');if(!b||b.disabled)return;
+ const b=e.target.closest('[data-intel],[data-intel-claim],[data-radar-all],[data-transport],[data-immersion]');if(!b||b.disabled)return;
+ if(b.hasAttribute('data-radar-all')){
+  const count=resolveRadar(pendingRadar().map(row=>row.i));if(!count)return;
+  save();render();if(tab==='Shared')showFieldRadar();gameFeedback(count+' radar signals cleared');return;
+ }
  if(b.hasAttribute('data-intel')){intelSheet(Number(b.dataset.intel));return;}
- if(b.hasAttribute('data-intel-claim')){const i=Number(b.dataset.intelClaim),t=intelSignals[i];if(!t||intelClaims().includes(i)||!spend({energy:t.cost}))return;if(s.intelDay!==dayKey()){s.intelDay=dayKey();s.intelClaims=[];}(s.intelClaims??=[]).push(i);reward(t.loot);s.message='EVA signal resolved: '+t.name;closeSheet();}
+ if(b.hasAttribute('data-intel-claim')){const i=Number(b.dataset.intelClaim),t=intelSignals[i];if(!t||!resolveRadar([i]))return;s.message='EVA signal resolved: '+t.name;closeSheet();}
  else if(b.hasAttribute('data-transport')){const [act,id]=b.dataset.transport.split(':');let list=convoyState();if(act==='send'){const i=Number(id),t=convoyRoutes[i];if(!t||list.length>=2||s.l.core<2||s.guards-s.injured<4)return;if(s.transportDay!==dayKey()){s.transportDay=dayKey();s.transportCount=0;}if((s.transportCount||0)>=4||!spend({energy:t.cost}))return;const now=Date.now();s.transportCount=(s.transportCount||0)+1;s.transportConvoys=[...list,{id:String(now)+'-'+s.transportCount,route:i,start:now,end:now+t.duration}];s.message='Transport dispatched.';}else if(act==='claim'){const x=list.find(y=>y.id===id),t=x&&convoyRoutes[x.route];if(!t||Date.now()<x.end)return;s.transportConvoys=list.filter(y=>y!==x);reward(t.loot);s.message='Transport delivery secured.';}else return;}
  else{s.immersiveHQ=!s.immersiveHQ;closeSheet();}
  save();render();
@@ -650,7 +679,7 @@ const allianceGoods=[
 function soloAllianceShop(){
  return '<div class="panel"><div class="head"><b>LAST LIGHT · ALLIANCE EXCHANGE</b><span class="pill">'+fmt(s.allianceCoins)+' coins</span></div><div class="body"><p>Solo alliance rewards only. Earn coins by donating alloy; online Genesis balances are separate.</p>'+(!s.alliance?'<button data-act="alliance">Join Last Light</button>':'<button data-act="donate" '+(s.res.alloy<50?'disabled':'')+'>Donate 50 alloy · earn 15 coins</button>')+'<div class="allianceShopGrid">'+allianceGoods.map((g,i)=>'<div class="card"><div class="shopItemIcon">'+bagIcon(g.icon)+'</div><b>'+g.name+'</b><p>'+Object.entries(g.loot).map(([k,v])=>v+' '+k).join(' · ')+'</p><button data-alliancebuy="'+i+'" '+(!s.alliance||s.allianceCoins<g.cost?'disabled':'')+'>Exchange '+g.cost+' coins</button></div>').join('')+'</div><p class="small">No real money or online transfers.</p></div></div>';
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-alliancebuy]');if(!b||b.disabled)return;const g=allianceGoods[Number(b.dataset.alliancebuy)];if(!g||!s.alliance||s.allianceCoins<g.cost)return;s.allianceCoins-=g.cost;reward(g.loot);s.message='Alliance exchange: '+g.name;save();render();});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-alliancebuy]');if(!b||b.disabled)return;const g=allianceGoods[Number(b.dataset.alliancebuy)];if(!g||!s.alliance||s.allianceCoins<g.cost)return;s.allianceCoins-=g.cost;reward(g.loot);s.message='Alliance exchange: '+g.name;save();render();if($('fieldShop'))$('fieldShop').innerHTML=soloAllianceShop();});
 function buildingProduction(id){
  const t={farm:['Food',.72,'food'],water:['Water',.68,'water'],reactor:['Energy',.62,'energy'],forge:['Alloy',.58,'alloy']}[id];
  return t&&s.l[id]>0?{name:t[0],rate:s.l[id]*t[1],icon:t[2]}:null;
@@ -747,7 +776,7 @@ document.addEventListener('click',e=>{
  if(a==='motion'){s.lowMotion=!s.lowMotion;applyMotionPreference();save();settingsSheet();}
  if(a==='audio')$('audioToggle')?.click();
  if(a==='voice'&&'speechSynthesis' in window)window.speechSynthesis.cancel();
- if(a==='collect'){let count=0;for(let pass=0;pass<3;pass++){const ready=rewardInbox();if(!ready.length)break;for(const item of ready){item.claim();count++;}}s.message=count+' rewards collected.';save();render();}
+ if(a==='collect'){let count=0;for(let pass=0;pass<3;pass++){const ready=rewardInbox();if(!ready.length)break;for(const item of ready){item.claim();count++;}}s.message=count+' rewards collected.';save();render();if($('fieldGifts'))showFieldGifts();}
 });
 
 function renderEmpire(){const r=loginReward();$('view').insertAdjacentHTML('afterbegin',`<div class="panel empire"><div class="head"><b>THE LAST EMPIRE</b><span class="pill">VIP ${s.vip}</span></div><div class="body list">${welcomeTrack()}${careerPanel()}${operationPanel()}${factionPanel()}${specialistPanel()}${dailyBossPanel()}${eventCenterPanel()}${expeditionPanel()}${achievementPanel()}${loginCalendar()}${vipBenefits()}<div class="card"><h3>Last Light technology</h3><button data-act="tab:AllianceShop">Alliance exchange</button><p>Alliance coins: ${s.allianceCoins} · Local single-player alliance</p>${[['industry','Industrial network','+0.15 alloy/sec per level'],['fortification','Fortification','+10 defense per level']].map(([k,n,b])=>`<div class="skillline"><b>${n} · Lv ${s.allianceTech[k]}/5</b><p>${b}</p><button data-act="allytech:${k}" ${!s.alliance||s.allianceTech[k]>=5||s.allianceCoins<30*(s.allianceTech[k]+1)?'disabled':''}>Research · ${30*(s.allianceTech[k]+1)} coins</button></div>`).join('')}</div><div class="card"><h3>Civilization record</h3><p>Power ${fmt(totalPower())} · Territories ${s.territory.length}/${sites.length} · Raids repelled ${s.raidWins} · Commanders ${s.commanders.length}</p></div></div></div>`)}
@@ -1431,7 +1460,14 @@ function bindEvaChat(){paintEvaChat();const form=$('evaChatForm');if(!form)retur
  function render(){
    updateFieldChat();
    const scrolls=[...document.querySelectorAll(".hqWrap,.worldscroll,.heroStrip")].map(e=>[e.className,e.scrollLeft]); const pendingBuild=s.queue?{id:s.queue.id,level:s.l[s.queue.id]||0}:null; tick(); renderTop(); if(pendingBuild&&!s.queue&&(s.l[pendingBuild.id]||0)>pendingBuild.level)gameFeedback((defs.find(d=>d.id===pendingBuild.id)?.name||'Building')+' upgraded · Lv '+s.l[pendingBuild.id]); document.body.classList.toggle('constructionActive',!!s.queue);
+   if(tab==='Shared'&&$('fieldShop')&&$('modal').classList.contains('show'))stableHTML($('fieldShop'),soloAllianceShop());
    const readyCount=rewardInbox().length;
+   if(tab==='Shared'){
+    const objective=genesisStory();$('fieldObjective').textContent=objective?'★ '+objective.name:'★ Story milestones';
+    const connected=cloudSession&&dispatchAccount===cloudSession.user.id;
+    $('fieldSquads').textContent=connected?'Squads '+(shared.gathering||[]).length+'/3':'Supply squads';
+    const gift=$('fieldGiftCount');if(gift)gift.textContent=readyCount?'Rewards · '+readyCount:'Rewards';
+   }
    stableHTML($('tabs'),['HQ','World','Events','Inventory','Alliance','PvP'].map(t=>{const active=tab===t||(t==='Alliance'&&tab==='AllianceShop')||(t==='HQ'&&['Commanders','Legacy','Missions','AI','Production'].includes(tab))||(t==='World'&&['Surface','Frontier','Shared','Radar','Convoys','CampaignMap'].includes(tab))||(t==='Inventory'&&tab==='Legendary');return `<button class="tabbtn ${active?'active':''}" ${active?'aria-current="page"':''} data-act="tab:${t==='World'?'Shared':t}"><span class="navGlyph">${({HQ:'⌂',World:'◎',Inventory:'▣',Alliance:'♜',PvP:'⚔',Events:'★'})[t]}</span>${t==='HQ'?'Base':t==='World'?'Map':t}${t==='Events'&&readyCount?`<span class="eventBadge">${readyCount}</span>`:''}</button>`}).join(''));
    document.body.classList.toggle('immersiveHQ',tab==='HQ'&&!!s.immersiveHQ);document.body.classList.toggle('citymode',tab==='HQ');document.body.classList.toggle('worldmode',tab==='World'||tab==='Shared'); if(tab==='HQ') renderHQ();
    if(tab==='World'||tab==='CampaignMap'){renderWorld();renderGather();$('view').insertAdjacentHTML('beforeend','<div class="panel"><div class="body row"><button data-act="tab:Shared">🌐 Genesis · Shared world</button><button data-act="tab:Surface">Surface districts &amp; Exchange</button><button data-act="tab:Frontier">Frontier operations</button><button data-act="tab:Radar">EVA radar</button><button data-act="tab:Convoys">Transport convoys</button></div></div>');}
@@ -1597,7 +1633,7 @@ function manageGear(cmdId){
      else if(spend({water:25})){ s.injured -=1; s.message='One injured troop healed.'; closeSheet(); }
      else s.message='Not enough water.';
    }
-   if(act==='alliance'){
+   if(act==='alliance'&&!s.alliance){
      s.alliance='Last Light'; s.allianceCoins += 20; s.message='You joined the Last Light alliance.';
    }
    if(act==='donate'){
@@ -1713,10 +1749,81 @@ document.addEventListener('click',e=>{
  const order=e.target.closest('[data-field-order]')?.dataset.fieldOrder;
  if(!order||tab!=='Shared')return;
  const close='<button class="close" data-act="close">Close ✕</button>';
+ if(order==='radar'){showFieldRadar();return;}
+ if(order==='gifts'){showFieldGifts();return;}
+ if(order==='allianceHub'){showFieldAlliance();return;}
+ if(order==='shop'){openSheet(close+'<div id="fieldShop">'+soloAllianceShop()+'</div>');return;}
+ if(order==='squads'){showSupplySquads();return;}
  if(order==='build')openSheet(close+'<h2>Base buildings</h2><div class="grid2">'+defs.map(d=>'<button data-act="open:'+d.id+'">'+allianceEscape(d.name)+' · Lv '+Number(s.l[d.id]||0)+'</button>').join('')+'</div>');
  if(order==='inventory')openSheet(close+'<h2>Field inventory</h2><div class="bagGrid">'+bagItems().map(t=>'<button class="bagTile '+t[3]+'" data-bag="'+t[0]+'">'+bagIcon(t[4])+'<small>'+allianceEscape(t[1])+'</small><strong>'+fmt(t[5])+'</strong></button>').join('')+'</div>');
- if(order==='more')openSheet(close+'<h2>World orders</h2><div class="grid2"><button data-field-order="inventory">Inventory</button><button data-field-order="army">Army &amp; convoys</button><button data-campaign-hub>Campaign</button><button data-genesisstory="1">Story objective</button><button data-depot="open">Ironhook Depot</button><button data-shared="reports">Battle reports</button></div>');
+ if(order==='more')openSheet(close+'<h2>World orders</h2><div class="grid2"><button data-field-order="radar">Radar</button><button data-field-order="gifts">Rewards</button><button data-field-order="shop">Alliance exchange</button><button data-field-order="allianceHub">Alliance headquarters</button><button data-field-order="inventory">Inventory</button><button data-field-order="army">Army &amp; convoys</button><button data-campaign-hub>Campaign</button><button data-genesisstory="1">Story objective</button><button data-depot="open">Ironhook Depot</button><button data-shared="reports">Battle reports</button></div>');
  if(order==='army')openSheet(close+'<h2>Army &amp; convoys</h2>'+gatheringPanel()+'<div class="grid2"><button data-shared="train">Train troops</button><button data-shared="heal">Heal wounded</button><button data-shared="research">Research</button><button data-shared="heroes">Commanders</button><button data-shared="marches">March log</button></div>');
+});
+function openMarchFormation(target){
+ const base=shared.own,identity=genesisIdentity();
+ const choices=[['infantry','Infantry · balanced'],['armor','Armor · heavy assault'],['air','Air · fast strike'],['ai','AI · efficient']];
+ const leaders=[['dustin_jr','Dustin Jr. · Infantry',0],['logan','Logan · Armor',2],['damien','Damien · Air / AI',4],['none','No commander',0]];
+ openSheet('<button class="close" data-act="close">Close ✕</button><h2>Deploy to '+allianceEscape(target.callsign)+'</h2><form id="marchFormation"><p>'+Number(base.x)+', '+Number(base.y)+' → '+Number(target.x)+', '+Number(target.y)+'</p><label>Division<select name="division">'+choices.map(([id,name])=>'<option value="'+id+'">'+name+'</option>').join('')+'</select></label><label>Commander<select name="leader">'+leaders.map(([id,name,days])=>'<option value="'+id+'" '+(days>(shared.trainingDays||0)?'disabled':'')+'>'+name+(days>(shared.trainingDays||0)?' · '+days+' training days':'')+'</option>').join('')+'</select></label><p>20 troops deploy. Battle casualties are possible.</p><button type="submit" '+((shared.army?.troops||0)<20?'disabled':'')+'>Deploy 20 troops</button><output role="status"></output></form>');
+ const form=$('marchFormation'),send=form.querySelector('button'),status=form.querySelector('output');
+ form.onsubmit=async e=>{
+  e.preventDefault();if(send.disabled)return;
+  if(identity!==genesisIdentity()||base.id!==shared.own?.id){status.textContent='City changed. Reopen the target.';return;}
+  send.disabled=true;
+  const doctrine=form.elements.division.value,commander=form.elements.leader.value;
+  try{
+   await cloudRequest('/rest/v1/afterlight_marches','POST',{attacker_id:base.id,defender_id:target.id,doctrine,commander},true,{Prefer:'return=minimal'});
+  }catch(err){if(form.isConnected){status.textContent=err.message||'Unable to dispatch.';send.disabled=false;}return;}
+  if(identity!==genesisIdentity())return;
+  if(form.isConnected&&$('modal').classList.contains('show'))closeSheet();
+  gameFeedback('Army dispatched to '+target.callsign);
+  try{await fetchSharedMarches();}catch{}
+  shared.version++;if(tab==='Shared')renderSharedWorld();
+ };
+}
+function showFieldRadar(){
+ openSheet('<button class="close" data-act="close">Close ✕</button>'+radarPanel());
+}
+function showFieldGifts(){
+ const gifts=rewardInbox();
+ openSheet('<button class="close" data-act="close">Close ✕</button><div id="fieldGifts"><h2>Reward inbox</h2>'+
+ (gifts.length?gifts.map(g=>'<div class="fieldGiftRow">◆ '+allianceEscape(g.name)+'</div>').join('')+'<button data-polish="collect">Open all · '+gifts.length+'</button>':'<p>All rewards collected.</p>')+
+ '<p class="small">Daily supplies, expedition returns and achievements.</p><button data-maprally="dock">Alliance rally rewards</button></div>');
+}
+async function showFieldAlliance(){
+ const close='<button class="close" data-act="close">Close ✕</button>';
+ if(!cloudSession){cloudPanel();return;}
+ const identity=genesisIdentity();
+ openSheet(close+'<div id="fieldAllianceHub">Loading alliance…</div>');
+ const panel=$('fieldAllianceHub');
+ try{
+  await loadAlliances();if(!panel.isConnected||identity!==genesisIdentity())return;
+  const q=allianceUI,own=q.list.find(a=>a.id===q.membership);
+  panel.innerHTML=own?'<h2>['+allianceEscape(own.tag)+'] '+allianceEscape(own.name)+'</h2><p>'+q.members.length+' listed members · '+Number(q.totalSectors||0)+' sectors</p><div class="grid2"><button data-maprally="dock">Rally &amp; rewards</button><button data-field-order="shop">Solo alliance exchange</button></div><h3>Members</h3>'+q.members.map(m=>'<p>'+allianceEscape(m.afterlight_bases?.callsign||'Member')+(m.base_id===own.founder_base?' · Founder':'')+'</p>').join(''):'<h2>Alliance headquarters</h2><p>Join or create an alliance to participate.</p><button data-act="tab:Alliance">Find an alliance</button>';
+ }catch{if(panel.isConnected)panel.textContent='Alliance unavailable. Close and try again.';}
+}
+function showSupplySquads(){
+ const connected=cloudSession&&dispatchAccount===cloudSession.user.id;
+ openSheet('<button class="close" data-act="close">Close ✕</button><h2>Supply squads</h2>'+
+ (connected&&shared.own?'<div id="fieldSupplyList">'+[1,2,3].map(slot=>{
+  const run=shared.gathering.find(m=>Number(m.slot)===slot),site=run?.afterlight_exploration_sites;
+  return '<article class="card"><b>Squad '+slot+'</b> '+(site?allianceEscape(site.name)+'<p data-field-clock="'+slot+'"></p><button data-track-squad="'+slot+'">Locate truck</button>':'Available · <button data-shared="nearbySites">Find mine</button>')+'</article>';
+ }).join('')+'</div>':'<p>Connect your Genesis city to view its supply squads.</p><button data-act="cloud">Player account</button>'));
+ updateSquadClocks();
+}
+function updateSquadClocks(){
+ if(!$('fieldSupplyList')||!shared.own||!cloudSession||dispatchAccount!==cloudSession.user.id)return;
+ for(const node of document.querySelectorAll('[data-field-clock]')){
+  const run=shared.gathering.find(m=>Number(m.slot)===Number(node.dataset.fieldClock));
+  if(!run?.afterlight_exploration_sites){node.textContent='Dispatch complete';continue;}
+  const stage=supplyStage(run,shared.own);node.textContent=stage.name+(stage.remaining?' · '+durationText(Math.ceil(stage.remaining/1000)):'');
+ }
+}
+document.addEventListener('click',e=>{
+ const button=e.target.closest('[data-track-squad]');if(!button||!shared.own||!cloudSession||dispatchAccount!==cloudSession.user.id)return;
+ const run=shared.gathering.find(m=>Number(m.slot)===Number(button.dataset.trackSquad)),site=run?.afterlight_exploration_sites;if(!site){showSupplySquads();return;}
+ const p=supplyStage(run,shared.own).position;
+ focusAtlasCity({x:shared.own.x+(site.x-shared.own.x)*p,y:shared.own.y+(site.y-shared.own.y)*p});
+ closeSheet();setGenesisLayer('global');$('genesisAtlas')?.redrawAtlas?.();
 });
 function supplyDispatches(){
  if(!shared.own)return '';
@@ -1728,6 +1835,7 @@ function supplyDispatches(){
 let dispatchAccount=null,dispatchRetryAt=0;
 function updateSupplyDisplay(){
  if(document.hidden||tab!=='Shared'||!cloudSession||shared.busy)return;
+ updateSquadClocks();
  const user=cloudSession.user.id,now=Date.now();
  if(dispatchAccount!==user){
   if(now>=dispatchRetryAt){dispatchRetryAt=now+15000;document.querySelector('[data-shared="refresh"]')?.click();}
@@ -1818,6 +1926,7 @@ document.addEventListener('toggle',e=>{
 },true);
 function genesisLayerControls(){return '<div class="genesisLayers" role="group" aria-label="World zoom layer">'+[['close','Close'],['region','Regional'],['global','Global']].map(([id,n])=>'<button data-genesislayer="'+id+'" aria-pressed="'+(genesisLayer===id)+'">'+n+'</button>').join('')+'</div><div class="genesisFinder"><label for="genesisTarget">Find nearby targets · closest first</label><select id="genesisTarget"><option value="all">All targets</option><option value="mine">Resource mines</option><option value="infected">Infected nests</option><option value="patrol">Roaming patrols</option><option value="ruins">Ruins</option><option value="outpost">Outposts</option></select><div id="genesisResults"></div></div>';}
 function updateGenesisFinder(){const select=document.getElementById('genesisTarget'),host=document.getElementById('genesisResults');if(!select||!host)return;select.value=genesisSearch;const e=allianceEscape,targets=[...shared.sites.map(t=>({...t,id:'site:'+t.id}))].filter(t=>genesisSearch==='all'||t.kind===genesisSearch).sort((a,b)=>Math.hypot(a.x-shared.x,a.y-shared.y)-Math.hypot(b.x-shared.x,b.y-shared.y));host.innerHTML=targets.slice(0,12).map(t=>'<button data-shared="inspect:'+e(t.id)+'">'+e(t.name)+' · '+t.x+','+t.y+' · '+Math.round(Math.hypot(t.x-shared.x,t.y-shared.y))+' tiles'+(t.required_troops?' · '+t.required_troops+' troops':'')+(t.kind==='mine'&&Number(t.reward)>0?' · '+Number(t.reward)+' supplies':'')+'</button>').join('')||'<small>No matching targets in this loaded region. Explore another region.</small>';}
+let showAtlasClaims=false;
 let atlasCamera={x:1024,y:1024,z:1},atlasCities=[],atlasNote='';
 // Roofs, lit walls and shaded walls share one silhouette in both map renderers.
 function settlementFaces(kind){
@@ -1986,7 +2095,7 @@ function genesisZone(x,y){
 function mountGenesisAtlas(){
  const host=$('genesisAtlas');if(!host||genesisLayer!=='global')return;
  if(host.dataset.ready)return;host.dataset.ready='1';
- host.innerHTML='<div data-atlas-account style="padding:0 8px 8px"></div><div class="row atlasTools" style="padding:6px"><button data-atlas="out" aria-label="Zoom out">−</button><button data-atlas="in" aria-label="Zoom in">+</button><button data-atlas="fit">Entire world</button><button data-atlas="directory">Landmarks</button><button data-atlas="npcwars">Faction wars</button><button data-atlas="coords">Coordinates</button><button data-atlas="region">Enter region</button></div><div class="atlasStage"><canvas aria-label="Scrollable Genesis world map" style="display:block;width:100%;height:clamp(300px,57dvh,620px);touch-action:none;background:#344b3a"></canvas><canvas class="atlasTraffic" aria-hidden="true"></canvas></div><p class="small" style="padding:6px" data-atlas-status></p>';
+ host.innerHTML='<div data-atlas-account style="padding:0 8px 8px"></div><div class="row atlasTools" style="padding:6px"><button data-atlas="out" aria-label="Zoom out">−</button><button data-atlas="in" aria-label="Zoom in">+</button><button data-atlas="fit">Entire world</button><button data-atlas="claims" aria-pressed="false">Territory</button><button data-atlas="directory">Landmarks</button><button data-atlas="npcwars">Faction wars</button><button data-atlas="coords">Coordinates</button><button data-atlas="region">Enter region</button></div><div class="atlasStage"><canvas aria-label="Scrollable Genesis world map" style="display:block;width:100%;height:clamp(300px,57dvh,620px);touch-action:none;background:#344b3a"></canvas><canvas class="atlasTraffic" aria-hidden="true"></canvas><button class="fieldInset" aria-label="Travel using the world minimap"><i></i></button><div class="fieldRail"><button data-field-order="radar">Radar</button><button data-field-order="gifts" id="fieldGiftCount">Rewards</button><button data-field-order="allianceHub">Alliance</button></div></div><p class="small" style="padding:6px" data-atlas-status></p>';
  const c=host.querySelector('canvas'),ctx=c.getContext('2d'),status=host.querySelector('[data-atlas-status]');if(!ctx)return;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  let scale=1,w=1,h=1,drawn=[],placePins=[],sitePins=[],frame=0;
@@ -2014,6 +2123,26 @@ function mountGenesisAtlas(){
    ink.fillStyle='#ffe8aa';ink.fillRect(7,-3,2,1);ink.fillRect(7,2,2,1);ink.restore();
    moving=true;
   }
+  const marches=(shared.marches||[]).filter(m=>(m.attacker_id===home.id||m.defender_id===home.id)&&Date.parse(m.arrives_at)>now);
+  if(marches.length){
+   const cities=new Map([...atlasCities,...shared.rows,home].map(b=>[b.id,b]));
+   for(const m of marches){
+    const from=cities.get(m.attacker_id),to=cities.get(m.defender_id);if(!from||!to)continue;
+    const start=Date.parse(m.launched_at),end=Date.parse(m.arrives_at);
+    if(!Number.isFinite(start)||end<=start||start>now)continue;
+    const x=w/2+(from.x-atlasCamera.x)*scale,y=h/2+(from.y-atlasCamera.y)*scale;
+    const dx=(to.x-from.x)*scale,dy=(to.y-from.y)*scale;
+    if(Math.max(x,x+dx)<-12||Math.min(x,x+dx)>w+12||Math.max(y,y+dy)<-12||Math.min(y,y+dy)>h+12)continue;
+    const p=(now-start)/(end-start),outbound=m.attacker_id===home.id;
+    ink.save();ink.strokeStyle=outbound?'#e7c579':'#eb8471';ink.fillStyle=ink.strokeStyle;
+    ink.lineWidth=1.5;ink.setLineDash([6,5]);ink.beginPath();ink.moveTo(x,y);ink.lineTo(x+dx,y+dy);ink.stroke();ink.setLineDash([]);
+    ink.translate(x+dx*p,y+dy*p);ink.rotate(Math.atan2(dy,dx));
+    for(const [fx,fy] of [[2,0],[-5,-4],[-5,4]]){
+     ink.beginPath();ink.moveTo(fx+4,fy);ink.lineTo(fx-3,fy-2.5);ink.lineTo(fx-3,fy+2.5);ink.closePath();ink.fill();
+    }
+    ink.restore();moving=true;
+   }
+  }
   if(moving)trafficTimer=setTimeout(paintTraffic,s.lowMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches?1000:80);
  }
  host.paintTraffic=paintTraffic;
@@ -2024,6 +2153,50 @@ function mountGenesisAtlas(){
  async function refreshNpcIntel(){const identity=genesisIdentity();if(!identity||npcBusy||Date.now()-npcLast<5000)return;npcBusy=true;npcLast=Date.now();try{const [factions,sectors,wars]=await Promise.all([cloudRequest('/rest/v1/afterlight_npc_factions?select=id,name,x,y&world_id=eq.1','GET',undefined,true),cloudRequest('/rest/v1/afterlight_npc_sectors?select=id,name,x,y,faction_id,yield_amount&world_id=eq.1','GET',undefined,true),cloudRequest('/rest/v1/afterlight_npc_wars?select=id,sector_id,attacker,defender,deployed,launched_at,arrives_at,resolved_at,result,attacker_losses,defender_losses&order=launched_at.desc&limit=40','GET',undefined,true)]);if(identity!==genesisIdentity()||!host.isConnected)return;npcIntel={identity,factions:factions||[],sectors:sectors||[],wars:wars||[]};scheduleDraw();}catch{}finally{npcBusy=false;}}
  function npcSectorSheet(s){openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(s.name)+'</h2><p>NPC resource sector · '+allianceEscape(factionName(s.faction_id))+'</p><p>'+Number(s.yield_amount)+' supplies every 15 minutes · '+s.x+', '+s.y+'</p><p>Human conquest is not enabled yet.</p>');}
  host.querySelector('[data-atlas="npcwars"]').onclick=()=>{if(!cloudSession){cloudPanel();return;}const e=allianceEscape;const q=npcIntel.identity===genesisIdentity()?npcIntel:{sectors:[],wars:[]};openSheet('<button class="close" data-act="close">Close ✕</button><h2>Faction wars</h2><h3>Territory control</h3>'+q.sectors.map(s=>'<div class="card"><b>'+e(s.name)+'</b><p>'+e(factionName(s.faction_id))+' · '+Number(s.yield_amount)+' supplies / 15 min</p></div>').join('')+'<h3>Military intelligence</h3>'+(q.wars.map(w=>'<div class="card"><b>'+e(factionName(w.attacker))+' vs '+e(factionName(w.defender))+'</b><p>'+e(q.sectors.find(s=>s.id===w.sector_id)?.name||w.sector_id)+' · '+Number(w.deployed)+' troops</p><p>'+(w.resolved_at?e(w.result)+' · losses '+Number(w.attacker_losses)+' / '+Number(w.defender_losses):'Marching · ETA '+durationText(Math.max(0,Math.ceil((Date.parse(w.arrives_at)-Date.now())/1000))))+'</p></div>').join('')||'<p>No faction battles recorded yet.</p>'));};
+ const inset=host.querySelector('.fieldInset'),insetBox=inset.firstElementChild;
+ inset.style.backgroundImage='url('+atlasThumbnail()+')';
+ inset.onclick=e=>{
+  const r=inset.getBoundingClientRect();
+  const x=e.detail===0?1024:clamp((e.clientX-r.left)/r.width*2048,0,2047);
+  const y=e.detail===0?1024:clamp((e.clientY-r.top)/r.height*2048,0,2047);
+  stopGlide();atlasCamera={x,y,z:Math.max(4,atlasCamera.z)};scheduleDraw();
+ };
+ const claimsButton=host.querySelector('[data-atlas="claims"]');
+ claimsButton.setAttribute('aria-pressed',String(showAtlasClaims));
+ let claimRows=[],claimKey='',claimTimer=0,claimUntil=0,claimNote='';
+ claimsButton.onclick=()=>{
+  showAtlasClaims=!showAtlasClaims;claimsButton.setAttribute('aria-pressed',String(showAtlasClaims));scheduleDraw();
+ };
+ function drawClaims(px,py){
+  const owner=genesisIdentity();
+  if(!showAtlasClaims||!owner){clearTimeout(claimTimer);claimKey='';claimRows=[];claimNote=showAtlasClaims?'Sign in for alliance territory':'';return;}
+  const bound=v=>clamp(Math.floor(v/128)*8,0,127);
+  const left=bound(atlasCamera.x-w/(2*scale)),right=Math.min(127,bound(atlasCamera.x+w/(2*scale))+7);
+  const top=bound(atlasCamera.y-h/(2*scale)),bottom=Math.min(127,bound(atlasCamera.y+h/(2*scale))+7);
+  const key=[owner,left,right,top,bottom].join('|');
+  if(key!==claimKey||Date.now()>claimUntil){
+   clearTimeout(claimTimer);claimKey=key;claimUntil=Date.now()+30000;claimRows=[];claimNote='Loading territory…';
+   claimTimer=setTimeout(async()=>{
+    const current=()=>key===claimKey&&owner===genesisIdentity()&&host.isConnected&&showAtlasClaims;
+    if(!current())return;
+    try{
+     const rows=await cloudRequest('/rest/v1/afterlight_territories?select=sector_x,sector_y,alliance_id,afterlight_alliances(tag)&world_id=eq.1&sector_x=gte.'+left+'&sector_x=lte.'+right+'&sector_y=gte.'+top+'&sector_y=lte.'+bottom+'&order=sector_y.asc,sector_x.asc&limit=501','GET',undefined,true);
+     if(!current())return;claimRows=rows.slice(0,500);claimNote=rows.length>500?'Zoom in for more claims':rows.length?'Alliance territory':'No claims in this area';
+    }catch{if(!current())return;claimNote='Territory unavailable';claimUntil=Date.now()+5000;}
+    scheduleDraw();
+   },220);
+  }
+  const side=16*scale;
+  for(const t of claimRows){
+   const x=px(t.sector_x*16),y=py(t.sector_y*16);
+   if(x>w||y>h||x+side<0||y+side<0)continue;
+   let hash=0;for(const ch of String(t.alliance_id))hash=(Math.imul(hash,31)+ch.charCodeAt(0))|0;
+   const hue=(hash>>>0)%360;
+   ctx.fillStyle='hsla('+hue+',55%,55%,.34)';ctx.fillRect(x,y,side,side);
+   ctx.strokeStyle='hsl('+hue+',55%,72%)';ctx.lineWidth=1;ctx.strokeRect(x,y,side,side);
+   if(side>36&&t.afterlight_alliances?.tag){ctx.fillStyle='#fff3d2';ctx.textAlign='center';ctx.font='bold 11px sans-serif';ctx.fillText(t.afterlight_alliances.tag,x+side/2,y+side-4,side-4);}
+  }
+ }
  const cachedSites=new Map();
  let siteKey='',siteTimer,siteRows=[],siteNote='';
  function scheduleDraw(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw();});}
@@ -2100,7 +2273,9 @@ function mountGenesisAtlas(){
 
  ctx.strokeStyle='#7e9986';ctx.lineWidth=1;ctx.globalAlpha=.3;const step=atlasCamera.z>8?64:256;for(let i=0;i<=2048;i+=step){ctx.beginPath();ctx.moveTo(px(i),py(0));ctx.lineTo(px(i),py(2048));ctx.moveTo(px(0),py(i));ctx.lineTo(px(2048),py(i));ctx.stroke();}ctx.globalAlpha=1;
 
- paintTraffic();labelBoxes=[];scoutCities();streamSites();refreshNpcIntel();
+ const ix=clamp(atlasCamera.x-w/(2*scale),0,2048),iy=clamp(atlasCamera.y-h/(2*scale),0,2048);
+ insetBox.style.cssText='left:'+ix/20.48+'%;top:'+iy/20.48+'%;width:'+(clamp(atlasCamera.x+w/(2*scale),0,2048)-ix)/20.48+'%;height:'+(clamp(atlasCamera.y+h/(2*scale),0,2048)-iy)/20.48+'%';
+ drawClaims(px,py);paintTraffic();labelBoxes=[];scoutCities();streamSites();refreshNpcIntel();
  npcPins=[];
  if(npcIntel.identity===genesisIdentity()&&npcIntel.identity){
  for(const s of npcIntel.sectors){const x=px(s.x),y=py(s.y),r=Math.max(3,8*scale),color=factionColor[s.faction_id]||'#c3c3ad';ctx.fillStyle=color;ctx.globalAlpha=.24;ctx.fillRect(x-r,y-r,r*2,r*2);ctx.globalAlpha=1;ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.strokeRect(x-r,y-r,r*2,r*2);if(atlasCamera.z>=12&&x>=0&&y>=0&&x<=w&&y<=h){pin(x,y,'◆',color,atlasCamera.z>=32?s.name:'');npcPins.push({a:x,b:y,sector:s});}}
@@ -2124,11 +2299,17 @@ function mountGenesisAtlas(){
  drawn.sort((a,b)=>a.b-b.b);
  for(const q of drawn){
   const mine=q.city.id===shared.own?.id;
+  if(q.count===1&&atlasCamera.z>=6&&Date.parse(q.city.shield_until)>Date.now()){
+   const size=clamp(.60+atlasCamera.z*.025,.60,1.28);
+   ctx.save();ctx.translate(q.a,q.b);ctx.scale(size,size);
+   const glow=ctx.createRadialGradient(0,-7,6,0,-7,28);glow.addColorStop(0,'#a6deff08');glow.addColorStop(.82,'#77bfff32');glow.addColorStop(1,'#9ddaff80');
+   ctx.fillStyle=glow;ctx.strokeStyle='#a6d9f1ab';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(0,-5,26,23,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.restore();
+  }
   const npcColor={aggressive:'#ff796d',defensive:'#a6b9ff',economic:'#f2cf65',expansionist:'#c0a2ff'};
   pin(q.a,q.b,q.count>1?String(q.count):q.city.npc?'⚑':'⌂',q.count>1?'#d5d9d0':mine?'#ffe29a':q.city.npc?(npcColor[q.city.personality]||'#d0baff'):'#85e7ed',q.count>1?q.count+' cities':q.city.callsign+(q.city.npc?' · NPC':''),q.count===1?(q.city.npc?'camp':'base'):null);
  }
  ctx.strokeStyle='#ffdf92';ctx.strokeRect(px(shared.x-16),py(shared.y-16),32*scale,32*scale);ctx.restore();
- status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+genesisZone(atlasCamera.x,atlasCamera.y).name+' · '+genesisZone(atlasCamera.x,atlasCamera.y).mult+'× mine rewards · '+atlasNote+(siteNote?' · '+siteNote:'');
+ status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+genesisZone(atlasCamera.x,atlasCamera.y).name+' · '+genesisZone(atlasCamera.x,atlasCamera.y).mult+'× mine rewards · '+atlasNote+(siteNote?' · '+siteNote:'')+(claimNote?' · '+claimNote:'');
  }
  function pinDistance(p,q,building){
   const size=clamp(.60+atlasCamera.z*.025,.60,1.28);
@@ -2539,7 +2720,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-shar
     const supplies=await cloudRequest('/rest/v1/rpc/afterlight_hunt_patrol','POST',{target_site:Number(site),target_wave:Number(wave)},true);
     gameFeedback('Patrol cleared · +'+Number(supplies)+' supplies');openSheet('<button class="close" data-act="close">Close ✕</button><h2>Patrol cleared</h2><p>+'+Number(supplies)+' supplies</p>'+fieldReconstruction(true)+'<button data-shared="findPatrol">Find next patrol</button>');
   }catch(err){openSheet('<button class="close" data-act="close">Close ✕</button><h2>Patrol report</h2><p>'+allianceEscape(err.message)+'</p><button data-shared="findPatrol">Find another patrol</button>');}
-  await sharedFetch();return;}else if(a.startsWith('inspect:site:')){const id=Number(a.split(':')[2]);if(!shared.sites.some(t=>t.id===id))await sharedFetch();const site=shared.sites.find(t=>t.id===id);if(!site)throw Error('Site not loaded. Refresh the region.');if(site.kind==='patrol'){patrolSheet(site);return;}if(site.kind==='outpost'){const d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>⚑ '+allianceEscape(site.name)+'</h2><p>Fortified hostile position · X '+site.x+' / Y '+site.y+'</p><div class="card"><h3>ALLIANCE ASSAULT</h3><p>Combine alliance power to reach 300 and defeat the daily fortress operation.</p><button data-maprally="'+id+'">Launch or join rally</button></div><div class="card"><h3>SOLO RECON</h3><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><button data-shared="expedition:'+id+'" '+(!shared.own||d>96||shared.expeditions.length>=3||shared.expeditions.some(v=>v.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Explore outpost</button></div>');return;}if(site.kind==='infected'){const encounters=[['scouts','Infected Scouts',85,40],['horde','Infected Horde',110,80],['alpha','Alpha Mutant',130,150]],d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>☣ '+allianceEscape(site.name)+'</h2><p>Infected patrol area · X '+site.x+' / Y '+site.y+'</p><h3>FIELD COMBAT</h3><p>Requires 20 available troops. Each encounter is limited to once per UTC day across Genesis.</p>'+encounters.map(([key,name,power,reward])=>{const r=shared.pve.find(v=>v.encounter===key);return '<div class="rankRow"><span><b>'+name+'</b><br>Threat '+power+' · '+reward+' potential supplies</span><button data-shared="pve:'+key+'" '+(!shared.own||(!r&&(shared.army?.troops||0)<20)?'disabled':'')+'>'+(r?'View report':'Engage')+'</button></div>';}).join('')+'<h3>EXPLORE THIS NEST</h3><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><button data-shared="expedition:'+id+'" '+(!shared.own||d>96||shared.expeditions.length>=3||shared.expeditions.some(v=>v.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Explore nest</button><p class="small">Patrol battles use the existing global daily encounter system; nest expeditions use this location.</p>');return;}if(site.kind==='mine'){const d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(site.name)+'</h2><p>Supply gathering · X '+site.x+' / Y '+site.y+'</p><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><p>Estimated duration: '+(Number.isFinite(d)?durationText(300+4*d+6*site.required_troops):'Establish a civilization first')+'</p><button data-shared="gatherstart:'+id+'" '+(!shared.own||d>96||(shared.gathering||[]).length>=3||(shared.gathering||[]).some(m=>m.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Send squad</button>'+gatheringPanel());return;}const done=shared.expeditions.some(v=>v.site_id===id),distance=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(site.name)+'</h2><p>'+allianceEscape(site.kind)+' · X '+site.x+' / Y '+site.y+'</p><div class="card"><b>Required troops: '+Number(site.required_troops)+'</b><p>Supply reward: '+Number(site.reward)+'</p><p>'+(done?'Already explored today':distance>96?'Outside your 96-tile expedition range':shared.expeditions.length>=3?'Daily expedition limit reached':'Available for expedition')+'</p><button data-shared="expedition:'+id+'" '+(!shared.own||done||distance>96||shared.expeditions.length>=3||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>'+(site.kind==='mine'?'Send supply expedition':'Deploy expedition')+'</button></div><p class="small">Server-backed expedition; supplies credited after successful request. Not a timed gathering march.</p>');return;}else if(a.startsWith('gatherstart:')){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_gathering','POST',{base_id:shared.own.id,site_id:Number(a.split(':')[1])},true,{'Prefer':'return=minimal'});closeSheet();shared.x=shared.own.x;shared.y=shared.own.y;await sharedFetch();shared.status='Squad dispatched. Cargo unloads at HQ when the run ends.';gameFeedback('Convoy dispatched · supplies inbound');return;}else if(a.startsWith('gatherclaim:')){const id=a.split(':')[1];const result=await cloudRequest('/rest/v1/afterlight_gathering?id=eq.'+encodeURIComponent(id)+'&claimed_at=is.null','PATCH',{claimed_at:new Date().toISOString()},true,{'Prefer':'return=representation'});if(b.closest('#modal'))closeSheet();await sharedFetch();shared.status=result?.length?'Cargo delivered · +'+Number(result[0].reward)+' Genesis supplies.':'Cargo already delivered.';if(result?.length)gameFeedback('Cargo delivered · +'+Number(result[0].reward)+' supplies');return;}else if(a.startsWith('expedition:')){const id=Number(a.split(':')[1]);await sharedFetch();const site=shared.sites.find(t=>t.id===id);if(!site||!shared.own)throw Error('Select a site and establish a civilization first.');if(!confirm('Explore '+site.name+'? Requires '+site.required_troops+' available troops. Reward up to '+site.reward+' supplies.'))return;await cloudRequest('/rest/v1/afterlight_expeditions','POST',{base_id:shared.own.id,site_id:id},true,{'Prefer':'return=minimal'});await sharedFetch();shared.status='Expedition completed. Supplies credited.';gameFeedback('Expedition complete · supplies credited');closeSheet();return;}else if(a.startsWith('season:')){await sharedFetch();await loadCompetition();if(!shared.own||!shared.competition?.season)throw Error('Season unavailable');await cloudRequest('/rest/v1/afterlight_season_claims','POST',{season_id:shared.competition.season.id,base_id:shared.own.id,stage:Number(a.split(':')[1])},true,{'Prefer':'return=minimal'});await fetchSharedMarches();await loadCompetition();shared.status='Season reward credited.';return;}else if(a==='competition'||a.startsWith('daily:')){await sharedFetch();if(a.startsWith('daily:')){if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_daily_rewards','POST',{base_id:shared.own.id,objective:a.split(':')[1]},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Daily objective reward credited.';}await loadCompetition();return;}else if(a.startsWith('craft:')){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');const commander=a.split(':')[1],tier=(shared.equipment.find(x=>x.commander===commander)?.tier||0)+1;if(tier>5)throw Error('Maximum equipment reached');const cost=[100,250,500,1000,2000][tier-1];if(!confirm('Forge equipment tier '+tier+' for '+cost+' supplies?'))return;await cloudRequest('/rest/v1/afterlight_craft_orders','POST',{base_id:shared.own.id,commander,tier},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Commander equipment forged. Bonus applies to future marches.';return;}else if(a==='heal'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_healing_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Hospital recovery completed. Remaining wounded: '+shared.army.wounded;return;}else if(a==='research'||a==='heroes'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');if(a==='research'){if(shared.researchTier>=5)throw Error('Maximum research tier reached.');if(!confirm('Upgrade research to tier '+(shared.researchTier+1)+'? Requires '+(shared.researchTier*2)+' total daily training days.'))return;await cloudRequest('/rest/v1/afterlight_research_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Research upgraded to tier '+shared.researchTier+'.';}else{alert('LEGENDARY COMMANDERS\nDustin Jr. — Infantry +5 power · Available\nLogan — Armor +5 power · '+(shared.trainingDays>=2?'Available':'Unlock at 2 training days')+'\nDamien — Air/AI +5 power · '+(shared.trainingDays>=4?'Available':'Unlock at 4 training days')+'\nResearch tier '+shared.researchTier+' · +'+((shared.researchTier-1)*5)+' attack power');}return;}else if(a==='resolve'||a==='reports'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');if(a==='resolve'){const resolved=new Set(shared.reports.map(r=>r.march_id));let count=0;for(const m of shared.marches){if(!m.deployed||resolved.has(m.id)||Date.parse(m.arrives_at)>Date.now())continue;try{await cloudRequest('/rest/v1/afterlight_resolutions','POST',{march_id:m.id},true,{'Prefer':'return=minimal'});count++;}catch(err){if(!/duplicate|already resolved/i.test(err.message))throw err;}}await fetchSharedMarches();shared.status=count+' battles resolved. Open Battle reports for results.';if(count>0)gameFeedback(count+' battle report'+(count===1?'':'s')+' ready');}else{const records=shared.reports.map(r=>{const attacking=r.attacker_id===shared.own.id,won=attacking?r.result==='attacker_win':r.result==='defender_win';return (won?'VICTORY':'DEFEAT')+' · '+(attacking?'Attack':'Defense')+' · Your losses '+(attacking?r.attacker_losses:r.defender_losses)+' · Enemy losses '+(attacking?r.defender_losses:r.attacker_losses)+' · Your wounded '+(attacking?r.attacker_wounded:r.defender_wounded)+' · Supplies '+(attacking?'+':'−')+r.loot+' · '+new Date(r.resolved_at).toLocaleString();});alert(records.join('\n')||'No resolved battles yet.');}return;}else if(a==='train'||a==='marches'){await sharedFetch();if(!shared.own)throw Error('Establish your civilization first.');if(a==='train'){await cloudRequest('/rest/v1/afterlight_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Daily training completed. +10 troops and +100 supplies, subject to caps.';}else{const rows=await cloudRequest('/rest/v1/afterlight_marches?select=attacker_id,defender_id,arrives_at,doctrine&order=launched_at.desc&limit=20','GET',undefined,true);alert(rows.length?rows.map(r=>(r.attacker_id===shared.own.id?'Outgoing':'Incoming')+' · '+(r.doctrine||'infantry')+' · '+(Date.parse(r.arrives_at)>Date.now()?'Arrival '+new Date(r.arrives_at).toLocaleString():'Arrived — resolution pending')).join('\n'):'No marches yet.');}return;}else if(a.startsWith('inspect:')){const target=shared.rows.find(r=>r.id===a.slice(8))||atlasCities.find(r=>r.id===a.slice(8));if(!target)throw Error('City unavailable. Refresh the map.');closeSheet();await sharedFetch();if(!shared.own)throw Error('Establish your civilization first.');if(target.id===shared.own.id){alert('Your civilization · '+target.x+', '+target.y);return;}if(Date.parse(target.shield_until)>Date.now()||Date.parse(shared.own.shield_until)>Date.now())throw Error('Starter protection is active for one or both bases.');const choice=prompt('Choose division for 20 troops toward '+target.callsign+'\n1 Infantry — balanced, 15s/tile\n2 Armor — stronger, 20s/tile, more losses\n3 Air — fast, 8s/tile, weaker attack\n4 AI — efficient, 17s/tile','1');if(choice===null)return;const doctrine=({'1':'infantry','2':'armor','3':'air','4':'ai'})[choice.trim()];if(!doctrine)throw Error('Choose 1–4.');const hero=prompt('Select commander\n0 None\n1 Dustin Jr. — Infantry +5\n2 Logan — Armor +5 ('+(shared.trainingDays>=2?'unlocked':'2 training days')+')\n3 Damien — Air/AI +5 ('+(shared.trainingDays>=4?'unlocked':'4 training days')+')','1');if(hero===null)return;const commander=({'0':'none','1':'dustin_jr','2':'logan','3':'damien'})[hero.trim()];if(!commander)throw Error('Choose 0–3.');if(!confirm('Deploy 20 troops using '+doctrine+' doctrine? Real troop losses are possible.'))return;await cloudRequest('/rest/v1/afterlight_marches','POST',{attacker_id:shared.own.id,defender_id:target.id,doctrine,commander},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='March registered. Track your formation on the 3D map or open March log.';gameFeedback('Army dispatched · track your march');return;}else{if(a==='west')shared.x=Math.max(0,shared.x-24);if(a==='east')shared.x=Math.min(2047,shared.x+24);if(a==='north')shared.y=Math.max(0,shared.y-24);if(a==='south')shared.y=Math.min(2047,shared.y+24);}await sharedFetch();}catch(err){shared.status=err.message||'Connection failed.';if(fieldCommand)gameFeedback(shared.status);}finally{shared.busy=false;b.disabled=false;shared.version++;if(tab==='Shared')renderSharedWorld();}});
+  await sharedFetch();return;}else if(a.startsWith('inspect:site:')){const id=Number(a.split(':')[2]);if(!shared.sites.some(t=>t.id===id))await sharedFetch();const site=shared.sites.find(t=>t.id===id);if(!site)throw Error('Site not loaded. Refresh the region.');if(site.kind==='patrol'){patrolSheet(site);return;}if(site.kind==='outpost'){const d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>⚑ '+allianceEscape(site.name)+'</h2><p>Fortified hostile position · X '+site.x+' / Y '+site.y+'</p><div class="card"><h3>ALLIANCE ASSAULT</h3><p>Combine alliance power to reach 300 and defeat the daily fortress operation.</p><button data-maprally="'+id+'">Launch or join rally</button></div><div class="card"><h3>SOLO RECON</h3><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><button data-shared="expedition:'+id+'" '+(!shared.own||d>96||shared.expeditions.length>=3||shared.expeditions.some(v=>v.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Explore outpost</button></div>');return;}if(site.kind==='infected'){const encounters=[['scouts','Infected Scouts',85,40],['horde','Infected Horde',110,80],['alpha','Alpha Mutant',130,150]],d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>☣ '+allianceEscape(site.name)+'</h2><p>Infected patrol area · X '+site.x+' / Y '+site.y+'</p><h3>FIELD COMBAT</h3><p>Requires 20 available troops. Each encounter is limited to once per UTC day across Genesis.</p>'+encounters.map(([key,name,power,reward])=>{const r=shared.pve.find(v=>v.encounter===key);return '<div class="rankRow"><span><b>'+name+'</b><br>Threat '+power+' · '+reward+' potential supplies</span><button data-shared="pve:'+key+'" '+(!shared.own||(!r&&(shared.army?.troops||0)<20)?'disabled':'')+'>'+(r?'View report':'Engage')+'</button></div>';}).join('')+'<h3>EXPLORE THIS NEST</h3><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><button data-shared="expedition:'+id+'" '+(!shared.own||d>96||shared.expeditions.length>=3||shared.expeditions.some(v=>v.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Explore nest</button><p class="small">Patrol battles use the existing global daily encounter system; nest expeditions use this location.</p>');return;}if(site.kind==='mine'){const d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(site.name)+'</h2><p>Supply gathering · X '+site.x+' / Y '+site.y+'</p><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><p>Estimated duration: '+(Number.isFinite(d)?durationText(300+4*d+6*site.required_troops):'Establish a civilization first')+'</p><button data-shared="gatherstart:'+id+'" '+(!shared.own||d>96||(shared.gathering||[]).length>=3||(shared.gathering||[]).some(m=>m.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Send squad</button>'+gatheringPanel());return;}const done=shared.expeditions.some(v=>v.site_id===id),distance=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(site.name)+'</h2><p>'+allianceEscape(site.kind)+' · X '+site.x+' / Y '+site.y+'</p><div class="card"><b>Required troops: '+Number(site.required_troops)+'</b><p>Supply reward: '+Number(site.reward)+'</p><p>'+(done?'Already explored today':distance>96?'Outside your 96-tile expedition range':shared.expeditions.length>=3?'Daily expedition limit reached':'Available for expedition')+'</p><button data-shared="expedition:'+id+'" '+(!shared.own||done||distance>96||shared.expeditions.length>=3||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>'+(site.kind==='mine'?'Send supply expedition':'Deploy expedition')+'</button></div><p class="small">Server-backed expedition; supplies credited after successful request. Not a timed gathering march.</p>');return;}else if(a.startsWith('gatherstart:')){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_gathering','POST',{base_id:shared.own.id,site_id:Number(a.split(':')[1])},true,{'Prefer':'return=minimal'});closeSheet();shared.x=shared.own.x;shared.y=shared.own.y;await sharedFetch();shared.status='Squad dispatched. Cargo unloads at HQ when the run ends.';gameFeedback('Convoy dispatched · supplies inbound');return;}else if(a.startsWith('gatherclaim:')){const id=a.split(':')[1];const result=await cloudRequest('/rest/v1/afterlight_gathering?id=eq.'+encodeURIComponent(id)+'&claimed_at=is.null','PATCH',{claimed_at:new Date().toISOString()},true,{'Prefer':'return=representation'});if(b.closest('#modal'))closeSheet();await sharedFetch();shared.status=result?.length?'Cargo delivered · +'+Number(result[0].reward)+' Genesis supplies.':'Cargo already delivered.';if(result?.length)gameFeedback('Cargo delivered · +'+Number(result[0].reward)+' supplies');return;}else if(a.startsWith('expedition:')){const id=Number(a.split(':')[1]);await sharedFetch();const site=shared.sites.find(t=>t.id===id);if(!site||!shared.own)throw Error('Select a site and establish a civilization first.');if(!confirm('Explore '+site.name+'? Requires '+site.required_troops+' available troops. Reward up to '+site.reward+' supplies.'))return;await cloudRequest('/rest/v1/afterlight_expeditions','POST',{base_id:shared.own.id,site_id:id},true,{'Prefer':'return=minimal'});await sharedFetch();shared.status='Expedition completed. Supplies credited.';gameFeedback('Expedition complete · supplies credited');closeSheet();return;}else if(a.startsWith('season:')){await sharedFetch();await loadCompetition();if(!shared.own||!shared.competition?.season)throw Error('Season unavailable');await cloudRequest('/rest/v1/afterlight_season_claims','POST',{season_id:shared.competition.season.id,base_id:shared.own.id,stage:Number(a.split(':')[1])},true,{'Prefer':'return=minimal'});await fetchSharedMarches();await loadCompetition();shared.status='Season reward credited.';return;}else if(a==='competition'||a.startsWith('daily:')){await sharedFetch();if(a.startsWith('daily:')){if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_daily_rewards','POST',{base_id:shared.own.id,objective:a.split(':')[1]},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Daily objective reward credited.';}await loadCompetition();return;}else if(a.startsWith('craft:')){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');const commander=a.split(':')[1],tier=(shared.equipment.find(x=>x.commander===commander)?.tier||0)+1;if(tier>5)throw Error('Maximum equipment reached');const cost=[100,250,500,1000,2000][tier-1];if(!confirm('Forge equipment tier '+tier+' for '+cost+' supplies?'))return;await cloudRequest('/rest/v1/afterlight_craft_orders','POST',{base_id:shared.own.id,commander,tier},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Commander equipment forged. Bonus applies to future marches.';return;}else if(a==='heal'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_healing_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Hospital recovery completed. Remaining wounded: '+shared.army.wounded;return;}else if(a==='research'||a==='heroes'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');if(a==='research'){if(shared.researchTier>=5)throw Error('Maximum research tier reached.');if(!confirm('Upgrade research to tier '+(shared.researchTier+1)+'? Requires '+(shared.researchTier*2)+' total daily training days.'))return;await cloudRequest('/rest/v1/afterlight_research_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Research upgraded to tier '+shared.researchTier+'.';}else{alert('LEGENDARY COMMANDERS\nDustin Jr. — Infantry +5 power · Available\nLogan — Armor +5 power · '+(shared.trainingDays>=2?'Available':'Unlock at 2 training days')+'\nDamien — Air/AI +5 power · '+(shared.trainingDays>=4?'Available':'Unlock at 4 training days')+'\nResearch tier '+shared.researchTier+' · +'+((shared.researchTier-1)*5)+' attack power');}return;}else if(a==='resolve'||a==='reports'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');if(a==='resolve'){const resolved=new Set(shared.reports.map(r=>r.march_id));let count=0;for(const m of shared.marches){if(!m.deployed||resolved.has(m.id)||Date.parse(m.arrives_at)>Date.now())continue;try{await cloudRequest('/rest/v1/afterlight_resolutions','POST',{march_id:m.id},true,{'Prefer':'return=minimal'});count++;}catch(err){if(!/duplicate|already resolved/i.test(err.message))throw err;}}await fetchSharedMarches();shared.status=count+' battles resolved. Open Battle reports for results.';if(count>0)gameFeedback(count+' battle report'+(count===1?'':'s')+' ready');}else{const records=shared.reports.map(r=>{const attacking=r.attacker_id===shared.own.id,won=attacking?r.result==='attacker_win':r.result==='defender_win';return (won?'VICTORY':'DEFEAT')+' · '+(attacking?'Attack':'Defense')+' · Your losses '+(attacking?r.attacker_losses:r.defender_losses)+' · Enemy losses '+(attacking?r.defender_losses:r.attacker_losses)+' · Your wounded '+(attacking?r.attacker_wounded:r.defender_wounded)+' · Supplies '+(attacking?'+':'−')+r.loot+' · '+new Date(r.resolved_at).toLocaleString();});alert(records.join('\n')||'No resolved battles yet.');}return;}else if(a==='train'||a==='marches'){await sharedFetch();if(!shared.own)throw Error('Establish your civilization first.');if(a==='train'){await cloudRequest('/rest/v1/afterlight_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Daily training completed. +10 troops and +100 supplies, subject to caps.';}else{const rows=await cloudRequest('/rest/v1/afterlight_marches?select=attacker_id,defender_id,arrives_at,doctrine&order=launched_at.desc&limit=20','GET',undefined,true);alert(rows.length?rows.map(r=>(r.attacker_id===shared.own.id?'Outgoing':'Incoming')+' · '+(r.doctrine||'infantry')+' · '+(Date.parse(r.arrives_at)>Date.now()?'Arrival '+new Date(r.arrives_at).toLocaleString():'Arrived — resolution pending')).join('\n'):'No marches yet.');}return;}else if(a.startsWith('inspect:')){const target=shared.rows.find(r=>r.id===a.slice(8))||atlasCities.find(r=>r.id===a.slice(8));if(!target)throw Error('City unavailable. Refresh the map.');closeSheet();await sharedFetch();if(!shared.own)throw Error('Establish your civilization first.');if(target.id===shared.own.id){alert('Your civilization · '+target.x+', '+target.y);return;}if(Date.parse(target.shield_until)>Date.now()||Date.parse(shared.own.shield_until)>Date.now())throw Error('Starter protection is active for one or both bases.');openMarchFormation(target);return;}else{if(a==='west')shared.x=Math.max(0,shared.x-24);if(a==='east')shared.x=Math.min(2047,shared.x+24);if(a==='north')shared.y=Math.max(0,shared.y-24);if(a==='south')shared.y=Math.min(2047,shared.y+24);}await sharedFetch();}catch(err){shared.status=err.message||'Connection failed.';if(fieldCommand)gameFeedback(shared.status);}finally{shared.busy=false;b.disabled=false;shared.version++;if(tab==='Shared')renderSharedWorld();}});
 
 function cloudConfig(){try{return JSON.parse(localStorage.getItem('afterlight_cloud_config')||'null')||{"url":"https://qnaihvyibxcipwrwshso.supabase.co","key":"sb_publishable_Kj_Si0TFHa7GPXO8IFiMkw_gk8lXhZM"}}catch{return {"url":"https://qnaihvyibxcipwrwshso.supabase.co","key":"sb_publishable_Kj_Si0TFHa7GPXO8IFiMkw_gk8lXhZM"}}}
 function cloudStatus(t){const e=document.getElementById('cloudStatus');if(e)e.textContent=t;}
