@@ -213,7 +213,7 @@ body .tabs #tabs.tabsInner{grid-template-columns:repeat(6,minmax(0,1fr))!importa
 #fieldComms summary{display:flex;align-items:center;gap:9px;padding:7px 10px;cursor:pointer;min-height:34px}
 #fieldComms summary strong{color:#edca80;font-size:.8rem}#fieldLatest{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.84rem}
 #fieldDrawer{position:absolute;bottom:100%;left:0;right:0;background:#152225;border:1px solid #647369;padding:10px;border-radius:8px}
-#fieldLog{max-height:25dvh;overflow:auto;overflow-wrap:anywhere}#fieldLog p{margin:4px 0;font-size:.9rem}#fieldLog b{color:#a6d5bf}
+#fieldLog{max-height:25dvh;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain}#fieldComms[open] summary{border-top:1px solid #647369}#fieldUnread{color:#edca80;font-size:.72rem;white-space:nowrap}#fieldLog p{margin:4px 0;font-size:.9rem}#fieldLog b{color:#a6d5bf}
 #fieldSend{display:flex;gap:6px;margin-top:6px}#fieldSend input{flex:1;min-width:0;padding:8px}body:has(#fieldComms:not([hidden])) main{padding-bottom:calc(140px + env(safe-area-inset-bottom))}
 .sharedBase .settlementArt{display:block;width:56px;height:44px;margin:auto;overflow:visible}
 </style><style>
@@ -272,7 +272,7 @@ body:has(#sharedWorld) main{padding-bottom:calc(210px + env(safe-area-inset-bott
 <div class="tabs">
  <div id="fieldBrief"><button data-genesisstory="1" id="fieldObjective">Story objective</button><button data-field-order="squads" id="fieldSquads">Squads</button></div>
  <div id="worldOrders" aria-label="World commands"><button data-field-order="build">Build</button><button data-shared="nearbySites">Gather</button><button data-shared="findPatrol">Fight</button><button data-maprally="dock">Rally</button><button data-field-order="more">More</button></div>
- <details id="fieldComms" hidden><summary><strong>Alliance chat</strong><span id="fieldLatest"></span></summary>
+ <details id="fieldComms" hidden><summary><strong>Alliance chat</strong><span id="fieldLatest"></span><span id="fieldUnread" hidden></span></summary>
  <div id="fieldDrawer"><div id="fieldLog"></div><button id="fieldJoin" data-act="tab:Alliance">Open Alliance</button><form id="fieldSend" hidden><input aria-label="Alliance message" placeholder="Message your alliance…" maxlength="300" required><button>Send</button></form><small role="status" id="fieldFeedback"></small></div></details>
   <div class="tabsInner" id="tabs"></div>
 </div>
@@ -1413,9 +1413,9 @@ function bindEvaChat(){paintEvaChat();const form=$('evaChatForm');if(!form)retur
    if(s.territory.length<1) return 'Deploy your first march to the Supply Depot.';
    return 'Keep pushing chapters, collect dailies, and expand into more sectors.';
  }
- const fieldChat={owner:null,base:null,group:null,last:0,busy:false,posting:false,seq:0};
+ const fieldChat={owner:null,base:null,group:null,last:0,busy:false,posting:false,seq:0,seen:null,unread:0};
  function clearFieldChat(){
-  Object.assign(fieldChat,{owner:genesisIdentity(),base:null,group:null,last:0,busy:false,posting:false,seq:fieldChat.seq+1});
+  Object.assign(fieldChat,{owner:genesisIdentity(),base:null,group:null,last:0,busy:false,posting:false,seq:fieldChat.seq+1,seen:null,unread:0});$('fieldUnread').hidden=true;
   $('fieldLog').replaceChildren();$('fieldSend').reset();$('fieldSend').hidden=true;$('fieldSend').querySelector('button').disabled=false;
   $('fieldJoin').hidden=false;$('fieldFeedback').textContent='';$('fieldComms').open=false;
   $('fieldLatest').textContent=fieldChat.owner?'Connecting…':'Sign in to see alliance messages';
@@ -1425,24 +1425,24 @@ function bindEvaChat(){paintEvaChat();const form=$('evaChatForm');if(!form)retur
   if(q.owner!==owner||!$('fieldLatest').textContent)clearFieldChat();
   dock.hidden=!['HQ','Shared','World','CampaignMap'].includes(tab);
   if(dock.hidden){dock.open=false;return;}
-  if(!owner||document.hidden||q.busy||(!force&&Date.now()-q.last<8000))return;
+  if(!owner||document.hidden||q.busy||(!force&&Date.now()-q.last<(dock.open?3000:8000)))return;
   q.last=Date.now();q.busy=true;const seq=q.seq;
   try{
    const base=q.base||(await cloudRequest('/rest/v1/afterlight_bases?select=id&world_id=eq.1&owner_id=eq.'+encodeURIComponent(cloudSession.user.id),'GET',undefined,true))?.[0]?.id;
    const membership=base&&(await cloudRequest('/rest/v1/afterlight_memberships?select=alliance_id&base_id=eq.'+encodeURIComponent(base),'GET',undefined,true))?.[0]?.alliance_id;
    if(seq!==q.seq||owner!==genesisIdentity())return;
-   if(q.group!==membership){$('fieldLog').replaceChildren();$('fieldLatest').textContent='Connecting…';$('fieldSend').reset();}
+   if(q.group!==membership){q.seen=null;q.unread=0;$('fieldUnread').hidden=true;$('fieldLog').replaceChildren();$('fieldLatest').textContent='Connecting…';$('fieldSend').reset();}
    q.base=base;q.group=membership;$('fieldJoin').hidden=!!membership;$('fieldSend').hidden=!membership;
    if(!membership){$('fieldLatest').textContent='Join an alliance to chat';return;}
    const rows=await cloudRequest('/rest/v1/afterlight_chat?select=id,body,afterlight_bases(callsign)&alliance_id=eq.'+encodeURIComponent(membership)+'&order=created_at.desc,id.desc&limit=12','GET',undefined,true);
    if(seq!==q.seq||owner!==genesisIdentity())return;
    const name=m=>m.afterlight_bases?.callsign||'Alliance member';
    $('fieldLatest').textContent=rows.length?name(rows[0])+': '+rows[0].body:'No messages yet';
-   const log=$('fieldLog'),stamp=membership+'|'+rows.map(m=>m.id).join(',');
+   if(dock.open||q.seen===null){q.seen=rows[0]?.id||null;q.unread=0;}else{const at=rows.findIndex(m=>m.id===q.seen);q.unread=at<0?rows.length:at;}$('fieldUnread').hidden=!q.unread;$('fieldUnread').textContent=q.unread?q.unread+' new':'';const log=$('fieldLog'),stamp=membership+'|'+rows.map(m=>m.id).join(',');
    if(log.dataset.stamp!==stamp||!log.childNodes.length){
-    log.dataset.stamp=stamp;log.replaceChildren();
+    const nearBottom=log.scrollHeight-log.scrollTop-log.clientHeight<40||!log.childNodes.length;log.dataset.stamp=stamp;log.replaceChildren();
     for(const m of rows.slice().reverse()){const line=document.createElement('p'),author=document.createElement('b');author.textContent=name(m)+' ';line.append(author,document.createTextNode(m.body));log.append(line);}
-    log.scrollTop=log.scrollHeight;
+    if(nearBottom)log.scrollTop=log.scrollHeight;
    }
   }catch{if(seq===q.seq&&owner===genesisIdentity())$('fieldLatest').textContent='Chat unavailable · retrying';}
   finally{if(seq===q.seq)q.busy=false;}
@@ -1450,7 +1450,7 @@ function bindEvaChat(){paintEvaChat();const form=$('evaChatForm');if(!form)retur
  $('fieldComms').addEventListener('toggle',()=>{if($('fieldComms').open){const log=$('fieldLog');log.scrollTop=log.scrollHeight;updateFieldChat(true);}});
  $('fieldSend').onsubmit=async e=>{
   e.preventDefault();const form=e.currentTarget,input=form.querySelector('input'),button=form.querySelector('button'),body=input.value.trim(),q=fieldChat,seq=q.seq,owner=q.owner;
-  if(!body||!q.group||owner!==genesisIdentity()||q.posting)return;
+  if(!body||body.length>300||!q.group||owner!==genesisIdentity()||q.posting)return;
   q.posting=true;button.disabled=true;$('fieldFeedback').textContent='';
   try{await cloudRequest('/rest/v1/afterlight_chat','POST',{alliance_id:q.group,base_id:q.base,body},true,{Prefer:'return=minimal'});
    if(seq===q.seq&&owner===genesisIdentity()){if(input.value.trim()===body)input.value='';$('fieldFeedback').textContent='Sent';q.last=0;await updateFieldChat(true);}
