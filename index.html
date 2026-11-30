@@ -2222,15 +2222,16 @@ function mountGenesisAtlas(){
    }catch{if(key===siteKey&&host.isConnected){siteNote='Nearby sites unavailable';scheduleDraw();siteTimer=setTimeout(()=>{if(key===siteKey&&host.isConnected&&!document.hidden){siteKey='';scheduleDraw();}},10000);}}
   },180);
  }
- let labelBoxes=[];
+ let labelBoxes=[];const buildingSprites=new Map();
+ function buildingSprite(kind,color){const key=kind+'|'+color;if(buildingSprites.has(key))return buildingSprites.get(key);const art=document.createElement('canvas');art.width=120;art.height=104;const g=art.getContext('2d');g.setTransform(2,0,0,2,56,64);for(const f of settlementModel(kind)){g.fillStyle=f.fill==='accent'?color:f.fill;g.fill(f.path);}if(buildingSprites.size>=32)buildingSprites.delete(buildingSprites.keys().next().value);buildingSprites.set(key,art);return art;}
  function pin(x,y,symbol,color,label,building){
   const size=clamp(.60+atlasCamera.z*.025,.60,1.28);
-  if(building){ctx.save();ctx.translate(x,y);ctx.scale(size,size);for(const f of settlementModel(building)){ctx.fillStyle=f.fill==='accent'?color:f.fill;ctx.fill(f.path);}ctx.restore();}else{
+  if(building&&atlasCamera.z>=6){const art=buildingSprite(building,color);ctx.drawImage(art,x-28*size,y-32*size,60*size,52*size);}else{
   ctx.fillStyle='rgba(12,18,16,.45)';ctx.beginPath();ctx.ellipse(x,y+5,12,8,0,0,Math.PI*2);ctx.fill();
   ctx.fillStyle='#222820';ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,10,0,2*Math.PI);ctx.fill();ctx.stroke();
   ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillStyle=color;ctx.fillText(symbol,x,y+4);}
   ctx.textAlign='center';
-  if(!label)return;
+  if(!label||(building==='base'&&atlasCamera.z<6&&color!=='#ffe29a'))return;
   ctx.font='600 12px system-ui,sans-serif';
   const width=ctx.measureText(label).width+12;
   const cx=clamp(x,width/2+2,w-width/2-2);
@@ -2275,6 +2276,7 @@ function mountGenesisAtlas(){
 
  const ix=clamp(atlasCamera.x-w/(2*scale),0,2048),iy=clamp(atlasCamera.y-h/(2*scale),0,2048);
  insetBox.style.cssText='left:'+ix/20.48+'%;top:'+iy/20.48+'%;width:'+(clamp(atlasCamera.x+w/(2*scale),0,2048)-ix)/20.48+'%;height:'+(clamp(atlasCamera.y+h/(2*scale),0,2048)-iy)/20.48+'%';
+ if(atlasCamera.z>=20){const step=atlasCamera.z>=40?4:8;ctx.save();for(let gy=Math.ceil(sy/step)*step;gy<=ey;gy+=step)for(let gx=Math.ceil(sx/step)*step;gx<=ex;gx+=step){const v=terrainNoise(gx,gy);if(v<.55||Math.abs(gy-(1024+Math.sin(gx*.031)*7+Math.cos(gx*.008)*12))<5)continue;const x=px(gx),y=py(gy),h=clamp(scale*(2+v*2),3,13);ctx.fillStyle='#263a2b66';ctx.beginPath();ctx.ellipse(x+h*.35,y,h*.65,h*.24,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#304c37';ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x+h*.46,y);ctx.lineTo(x-h*.46,y);ctx.fill();ctx.fillStyle='#82966c';ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x,y-h*.2);ctx.lineTo(x-h*.46,y);ctx.fill();}ctx.restore();}
  drawClaims(px,py);paintTraffic();labelBoxes=[];scoutCities();streamSites();refreshNpcIntel();
  npcPins=[];
  if(npcIntel.identity===genesisIdentity()&&npcIntel.identity){
