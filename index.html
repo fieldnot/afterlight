@@ -1697,13 +1697,14 @@ function mountGenesisAtlas(){
   const [left,right]=bounds(atlasCamera.x,w/scale),[top,bottom]=bounds(atlasCamera.y,h/scale);
   const key=scouting?[user,left,right,top,bottom].join(':'):(user||'guest');
   if(!force&&scoutKey===key)return;
+  const changed=scoutKey!==key;
   scoutKey=key;const generation=++scoutGeneration;
   clearTimeout(scoutTimer);
-  atlasCities=user&&shared.own?[shared.own]:[];
+  if(changed)atlasCities=user&&shared.own?[shared.own]:[];
   const account=host.querySelector('[data-atlas-account]');
   account.innerHTML=!user?'<button data-act="cloud">Sign in to place or scout a city</button>':!shared.own?'<button data-city-register>Place my city on the map</button>':'<strong>'+allianceEscape(shared.own.callsign)+'</strong> · Your city at '+shared.own.x+', '+shared.own.y;
   if(!scouting){atlasNote=user?'Zoom in to scout cities':'Sign in to scout cities';return;}
-  atlasNote='Scouting area…';
+  if(changed)atlasNote='Scouting area…';
   scoutTimer=setTimeout(async()=>{
    const current=()=>generation===scoutGeneration&&host.isConnected&&cloudSession?.user?.id===user&&genesisLayer==='global';
    if(!current())return;
@@ -1734,7 +1735,36 @@ document.addEventListener('click',e=>{
  if(city){focusAtlasCity(city);$('genesisAtlas')?.redrawAtlas?.();atlasCitySheet(city);}
 });
 window.addEventListener('resize',()=>$('genesisAtlas')?.redrawAtlas?.());
-setInterval(()=>{if(!document.hidden&&genesisLayer==='global')$('genesisAtlas')?.refreshCities?.();},30000);
+setInterval(()=>{if(!document.hidden&&tab==='Shared'&&genesisLayer==='global')$('genesisAtlas')?.refreshCities?.();},15000);
+// Lightweight regional city polling; do not reload terrain or battle data on every tick.
+let regionCityPollBusy=false;
+async function pollRegionCities(){
+ if(regionCityPollBusy||document.hidden||tab!=='Shared'||genesisLayer==='global'||shared.busy||!cloudSession||!$('sharedWorld'))return;
+ const user=cloudSession.user.id,project=cloudConfig().url,x=shared.x,y=shared.y;
+ const current=()=>!document.hidden&&tab==='Shared'&&genesisLayer!=='global'&&!shared.busy&&cloudSession?.user?.id===user&&cloudConfig().url===project&&shared.x===x&&shared.y===y;
+ regionCityPollBusy=true;
+ try{
+  const rows=await cloudRequest('/rest/v1/afterlight_bases?select=id,callsign,x,y,shield_until&world_id=eq.1&x=gte.'+Math.max(0,x-16)+'&x=lte.'+Math.min(2047,x+16)+'&y=gte.'+Math.max(0,y-16)+'&y=lte.'+Math.min(2047,y+16)+'&order=x.asc,y.asc&limit=1000','GET',undefined,true)||[];
+  if(!current())return;
+  const signature=list=>JSON.stringify(list.map(b=>[b.id,b.callsign,b.x,b.y,b.shield_until]).sort((a,b)=>a[0].localeCompare(b[0])));
+  if(signature(rows)===signature(shared.rows))return;
+  const previous=new Map(shared.rows.map(b=>[b.id,b]));
+  const members=[];
+  for(let i=0;i<rows.length;i+=80){
+   const ids=rows.slice(i,i+80).map(b=>b.id).join(',');
+   members.push(...(await cloudRequest('/rest/v1/afterlight_memberships?select=base_id,alliance_id,afterlight_alliances(tag)&base_id=in.('+ids+')','GET',undefined,true)||[]));
+   if(!current())return;
+  }
+  const membership=new Map(members.map(m=>[m.base_id,m]));
+  shared.rows=rows.map(b=>({...previous.get(b.id),...b,allianceTag:membership.get(b.id)?.afterlight_alliances?.tag||'',allianceId:membership.get(b.id)?.alliance_id||null}));
+  if(world3?.cameraState)nextWorldCamera=world3.cameraState();
+  shared.status=rows.length+' registered civilizations in this region · Live map updated.';
+  shared.version++;renderSharedWorld();
+ }catch(err){/* keep the existing map during transient failures */}
+ finally{regionCityPollBusy=false;}
+}
+setInterval(pollRegionCities,15000);
+window.addEventListener('online',()=>{pollRegionCities();$('genesisAtlas')?.refreshCities?.();});
 function setGenesisLayer(id){if(!['close','region','global'].includes(id))return;genesisLayer=id;const panel=document.getElementById('sharedWorld');if(!panel)return;panel.dataset.layer=id;const atlas=$('genesisAtlas');if(atlas){atlas.hidden=id!=='global';if(id==='global'&&atlas.dataset.ready!=='1')atlas.dataset.ready='';}if(id==='global'){clearWorld3();mountGenesisAtlas();}else if(!world3&&world3On&&$('world3host'))mountWorld3();panel.querySelectorAll('[data-genesislayer]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.genesislayer===id)));if(world3&&id!=='global'){world3.reset();if(id==='close')world3.zoom(2.2);}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-genesislayer]');if(b)setGenesisLayer(b.dataset.genesislayer);});
 let patrolWave=Math.floor(Date.now()/600000);
