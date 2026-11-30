@@ -1665,6 +1665,10 @@ function atlasCitySheet(city){
  const info=mine?'Your civilization':!shared.own?'Place your city to plan a march':shield?'Starter shield active':'Available for a march';
  openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+esc(city.callsign)+'</h2><p>'+ info+' · '+city.x+', '+city.y+'</p>'+(!mine&&shared.own&&!shield?'<button data-shared="inspect:'+esc(city.id)+'">Plan attack</button>':!shared.own?'<button data-city-register>Place my city</button>':''));
 }
+function genesisZone(x,y){
+ const d=Math.max(Math.abs(x-1024),Math.abs(y-1024));
+ return d<=224?{name:'Dominion',mult:5}:d<=480?{name:'War Zone',mult:3}:d<=768?{name:'Contested Lands',mult:2}:{name:'Frontier',mult:1};
+}
 function mountGenesisAtlas(){
  const host=$('genesisAtlas');if(!host||genesisLayer!=='global')return;
  if(host.dataset.ready)return;host.dataset.ready='1';
@@ -1693,7 +1697,7 @@ function mountGenesisAtlas(){
   siteTimer=setTimeout(async()=>{
    if(!host.isConnected||siteKey!==key)return;
    try{
-    const rows=await cloudRequest('/rest/v1/afterlight_exploration_sites?select=id,name,kind,x,y&world_id=eq.1&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom+'&order=id.asc&limit=500','GET',undefined,true);
+    const rows=await cloudRequest('/rest/v1/afterlight_exploration_sites?select=id,name,kind,x,y,reward&world_id=eq.1&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom+'&order=id.asc&limit=500','GET',undefined,true);
     if(key===siteKey&&user===cloudSession?.user?.id&&host.isConnected){siteRows=rows||[];cachedSites.delete(key);cachedSites.set(key,{at:Date.now(),rows:siteRows});if(cachedSites.size>12)cachedSites.delete(cachedSites.keys().next().value);scheduleDraw();}
    }catch{if(key===siteKey&&host.isConnected){siteNote='Nearby sites unavailable';scheduleDraw();siteTimer=setTimeout(()=>{if(key===siteKey&&host.isConnected&&!document.hidden){siteKey='';scheduleDraw();}},10000);}}
   },180);
@@ -1727,6 +1731,11 @@ function mountGenesisAtlas(){
  scale=Math.min(w,h)/2048*atlasCamera.z;
  const px=x=>w/2+(x-atlasCamera.x)*scale,py=y=>h/2+(y-atlasCamera.y)*scale;
  ctx.fillStyle='#2e2e24';ctx.fillRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.rect(px(0),py(0),2048*scale,2048*scale);ctx.clip();ctx.drawImage(atlasLandscape(),px(0),py(0),2048*scale,2048*scale);
+ for(const z of [{r:1024,color:'#588350',name:'FRONTIER'},{r:768,color:'#9aa34e',name:'CONTESTED LANDS'},{r:480,color:'#c38a38',name:'WAR ZONE'},{r:224,color:'#b64e43',name:'DOMINION'}]){
+ const side=z.r*2*scale;ctx.globalAlpha=.16;ctx.fillStyle=z.color;ctx.fillRect(px(1024-z.r),py(1024-z.r),side,side);ctx.globalAlpha=.85;ctx.strokeStyle=z.color;ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.strokeRect(px(1024-z.r),py(1024-z.r),side,side);ctx.setLineDash([]);ctx.globalAlpha=1;
+ if(atlasCamera.z<=2){ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillStyle='#fff5db';ctx.fillText(z.name,px(1024),py(1024-z.r)+14);}
+ }
+
  ctx.strokeStyle='#7e9986';ctx.lineWidth=1;ctx.globalAlpha=.3;const step=atlasCamera.z>8?64:256;for(let i=0;i<=2048;i+=step){ctx.beginPath();ctx.moveTo(px(i),py(0));ctx.lineTo(px(i),py(2048));ctx.moveTo(px(0),py(i));ctx.lineTo(px(2048),py(i));ctx.stroke();}ctx.globalAlpha=1;
  ctx.strokeStyle='#547e91';ctx.lineWidth=Math.max(2,3*scale);ctx.beginPath();for(let x=0;x<=2048;x+=8){const y=1024+Math.sin(x*.031)*7+Math.cos(x*.008)*12;if(x===0)ctx.moveTo(px(x),py(y));else ctx.lineTo(px(x),py(y));}ctx.stroke();
  scoutCities();streamSites();
@@ -1750,7 +1759,7 @@ function mountGenesisAtlas(){
   pin(q.a,q.b,q.count>1?String(q.count):'⌂',mine?'#ffe29a':'#85e7ed',q.count>1?q.count+' cities':q.city.callsign);
  }
  ctx.strokeStyle='#ffdf92';ctx.strokeRect(px(shared.x-16),py(shared.y-16),32*scale,32*scale);ctx.restore();
- status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+atlasNote+(siteNote?' · '+siteNote:'');
+ status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+genesisZone(atlasCamera.x,atlasCamera.y).name+' · '+genesisZone(atlasCamera.x,atlasCamera.y).mult+'× mine rewards · '+atlasNote+(siteNote?' · '+siteNote:'');
  }
  function pickPin(p,list){
   return list.reduce((best,q)=>{const d=Math.hypot(q.a-p.x,q.b-p.y);return d<17&&(!best||d<best.d)?{...q,d}:best;},null);
@@ -1765,7 +1774,7 @@ function mountGenesisAtlas(){
  if(place&&place.d<(hit?.d??Infinity)&&place.d<=(site?.d??Infinity)){placeSheet(place.place);return;}
  if(site&&site.d<(hit?.d??Infinity)){
   const t=site.site,esc=allianceEscape;
-  openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+esc(t.name)+'</h2><p>'+esc(t.kind)+' · '+t.x+', '+t.y+'</p><button data-atlas-site="'+Number(t.id)+'">Inspect site</button>');
+  openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+esc(t.name)+'</h2><p>'+esc(t.kind)+' · '+t.x+', '+t.y+'</p><p>'+esc(genesisZone(t.x,t.y).name)+(t.kind==='mine'?' · '+Number(t.reward)+' supplies · '+genesisZone(t.x,t.y).mult+'× regional bonus':'')+'</p><button data-atlas-site="'+Number(t.id)+'">Inspect site</button>');
   host.selectedSite=t;return;
  }
  if(hit){if(hit.count===1){focusAtlasCity(hit.city);atlasCitySheet(hit.city);}
