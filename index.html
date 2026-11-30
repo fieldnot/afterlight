@@ -1060,7 +1060,7 @@ function launchCrisis(){
 document.addEventListener('click',e=>{const b=e.target.closest('[data-crisis]');if(b&&!b.disabled)launchCrisis();});
 
 function beginnerIntro(){
- openSheet('<button class="close" data-act="close">Close ✕</button><div class="evaScene"><small>EVA // COMMAND BRIEFING</small><h2>Welcome, Commander.</h2><p>Your mission is to rebuild civilization, grow your army and survive the frontier. You decide what to do first.</p></div><div class="card"><h3>Where to start</h3><p>Tap <b>Base</b> to upgrade the AI Core and resource buildings. Build the Barracks to train troops. Open <b>Tasks</b> for objectives and rewards.</p><p>Tap <b>Map</b> to explore Genesis, gather supplies and challenge enemies. Sign in and establish a civilization for online play.</p><p><b>Events</b> contains rewards; <b>Inventory</b> holds items; <b>Alliance</b> connects online players; <b>PvP</b> offers combat training and access to online marches.</p><p class="small">Solo base progress and online Genesis currently use separate balances.</p></div><div class="row"><button data-act="close">Start playing freely</button><button data-guide="open">Optional starter objectives</button><button data-guide="tasks">Open tasks</button></div>');
+ openSheet('<button class="close" data-act="close">Close ✕</button><div class="evaScene"><small>EVA // COMMAND BRIEFING</small><h2>Welcome, Commander.</h2><p>Your mission is to rebuild civilization, grow your army and survive the frontier. You decide what to do first.</p></div><div class="card"><h3>Where to start</h3><p>Tap <b>Base</b> to upgrade the AI Core and resource buildings. Build the Barracks to train troops. Open <b>Tasks</b> for objectives and rewards.</p><p>Tap <b>Map</b> to explore Genesis, gather supplies and challenge enemies. Sign in to automatically establish your civilization for online play.</p><p><b>Events</b> contains rewards; <b>Inventory</b> holds items; <b>Alliance</b> connects online players; <b>PvP</b> offers combat training and access to online marches.</p><p class="small">Solo base progress and online Genesis currently use separate balances.</p></div><div class="row"><button data-act="close">Start playing freely</button><button data-guide="open">Optional starter objectives</button><button data-guide="tasks">Open tasks</button></div>');
 }
 function openingStory(page=0){
  const scenes=[['DAY ZERO','The world went silent. Cities fell, networks died, and the survivors vanished beneath the earth.'],['SECTOR 07','A dormant intelligence awakened beneath the ruins. EVA found a signal: three brothers and a civilization worth saving.'],['YOUR DIRECTIVE','Build your base, train troops, explore the map and cooperate with allies. Your choices shape the world that rises from the ashes.']];
@@ -1873,6 +1873,47 @@ function showRegisteredCity(city){
  if(tab==='Shared')renderSharedWorld();
  atlasCitySheet(city);
 }
+let genesisPlacementPending=null;
+async function ensureGenesisCity(user,requestedName){
+ if(user!==cloudSession?.user?.id)throw Error('Sign in again to place your city.');
+ if(genesisPlacementPending?.user===user)return genesisPlacementPending.promise;
+ const localName=String(s.playerCallsign||'').trim();
+ const name=requestedName||(/^[A-Za-z0-9 _-]{3,24}$/.test(localName)&&localName.toLowerCase()!=='commander'?localName:'Commander-'+user.replace(/-/g,'').slice(0,12));
+ const promise=(async()=>{
+   let city=await accountCity(user);
+   for(let attempt=0;!city&&attempt<8;attempt++){
+    const offset=()=>Math.floor(Math.random()*31)-15;
+    const coord=v=>Math.max(0,Math.min(2047,v+offset()));
+    if(user!==cloudSession?.user?.id)throw Error('Player account changed.');
+    try{
+     const rows=await cloudRequest('/rest/v1/afterlight_bases?select='+cityFields,'POST',{world_id:1,callsign:name,x:coord(shared.x),y:coord(shared.y)},true,{Prefer:'return=representation'});
+     city=rows?.[0]||await accountCity(user);
+    }catch(err){if(err.code!=='23505')throw err;city=await accountCity(user);}
+   }
+   if(!city)throw Error('Could not place the city. Try a different name or location.');
+   return city;
+ })();
+ genesisPlacementPending={user,promise};
+ try{return await promise;}finally{if(genesisPlacementPending?.promise===promise)genesisPlacementPending=null;}
+}
+async function connectGenesisCity(user){
+ try{
+  const city=await ensureGenesisCity(user);
+  if(cloudSession?.user?.id!==user)return;
+  shared.own=city;shared.x=city.x;shared.y=city.y;
+  atlasCities=[...atlasCities.filter(c=>c.id!==city.id),city];
+  shared.status=city.callsign+' is on the map at '+city.x+', '+city.y+'.';
+  shared.version++;
+  if(tab==='Shared')renderSharedWorld();
+  cloudStatus(shared.status);
+ }catch(err){
+  if(cloudSession?.user?.id!==user)return;
+  shared.status='City setup failed: '+(err.message||'Try again.');
+  shared.version++;
+  if(tab==='Shared')renderSharedWorld();
+  cloudStatus(shared.status);
+ }
+}
 function cityPlacement(){
  if(!cloudSession){cloudPanel();return;}
  const user=cloudSession.user.id;
@@ -1886,17 +1927,7 @@ function cityPlacement(){
   submit.disabled=true;status.textContent='Placing city…';field.readOnly=true;
   try{
    if(user!==cloudSession?.user?.id)throw Error('Sign in again to place your city.');
-   let city=await accountCity(user);
-   for(let attempt=0;!city&&attempt<8;attempt++){
-    const offset=()=>Math.floor(Math.random()*31)-15;
-    const coord=v=>Math.max(0,Math.min(2047,v+offset()));
-    if(user!==cloudSession?.user?.id)throw Error('Player account changed.');
-    try{
-     const rows=await cloudRequest('/rest/v1/afterlight_bases?select='+cityFields,'POST',{world_id:1,callsign:name,x:coord(shared.x),y:coord(shared.y)},true,{Prefer:'return=representation'});
-     city=rows?.[0]||await accountCity(user);
-    }catch(err){if(err.code!=='23505')throw err;city=await accountCity(user);}
-   }
-   if(!city)throw Error('Could not place the city. Try a different name or location.');
+   const city=await ensureGenesisCity(user,name);
    if(user===cloudSession?.user?.id)showRegisteredCity(city);
   }catch(err){status.textContent=err.message||'Could not reach Genesis. Try again.';}
   finally{submit.disabled=false;field.readOnly=false;}
@@ -1950,15 +1981,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-clou
  if(result?.access_token&&result.refresh_token&&result.user?.id){
   setPlayerSession(result);
   shared.version++;
-  if(tab==='Shared'){
-   closeSheet();renderSharedWorld();
-   try{
-    const city=await accountCity(result.user.id);
-    if(cloudSession?.user?.id===result.user.id&&tab==='Shared'){
-     if(city)showRegisteredCity(city);else cityPlacement();
-    }
-   }catch(err){shared.status=err.message;shared.version++;renderSharedWorld();}
-  }else{cloudPanel();cloudStatus('Signed in.');}
+  if(tab==='Shared'){closeSheet();renderSharedWorld();}
+  else{cloudPanel();cloudStatus('Signed in. Connecting your city…');}
+  await connectGenesisCity(result.user.id);
  }else if(a==='signup'){
   document.getElementById('cloudPass').value='';
   cloudStatus('Check your email to confirm. If the link opens localhost, return to Genesis and sign in here.');
@@ -1968,7 +1993,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-clou
  document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-act]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
  $('modal').addEventListener('click',e=>{ if(e.target.id==='modal') closeSheet(); });
  if(s.tutorialHidden===undefined)s.tutorialHidden=s.chapter>=4;
- if(cloudSession)refreshPlayerSession().catch(()=>{});
+ if(cloudSession){const user=cloudSession.user.id;refreshPlayerSession().then(()=>connectGenesisCity(user)).catch(()=>{});}
  applyMotionPreference();
  render();
  if(saveBlocked)recoverySheet();else if(confirmationNotice){cloudPanel();cloudStatus(confirmationNotice);}else if(new URLSearchParams(location.search).get('account')==='deletion')cloudPanel();else if(!s.prologueSeen&&!s.flags?.knock&&s.chapter===0)openingStory();
