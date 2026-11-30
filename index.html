@@ -509,7 +509,33 @@ function sectorWarPanel(own,q){
  return '<div class="card"><b>'+side.toUpperCase()+' · Sector '+w.sector_x+', '+w.sector_y+'</b><p>Opponent: '+esc(enemy?.tag||'Enemy alliance')+'</p><p>Attack '+Number(w.attack_power)+' · Defense '+(Number(w.defense_power)+50)+'</p><p>'+(w.result?'Result: '+esc(w.result)+(commit?' · Troops returned: '+Number(commit.returned):''):'<span data-sector-clock="'+esc(w.ends_at)+'"></span>')+'</p>'+(!w.result?(commit?'<p>Committed '+Number(commit.troops)+' troops</p>':'<button data-sector-war="commit:'+id+'" '+(ended?'disabled':'')+'>Commit troops</button>')+'<button data-sector-war="resolve:'+id+'" '+(!ended?'disabled':'')+'>Resolve battle</button>':'')+'</div>';
  }).join('')+(wars.length?'':'<p>No sector wars loaded.</p>')+'</div>';
 }
-setInterval(()=>{document.querySelectorAll('[data-sector-clock]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Date.parse(el.dataset.sectorClock)-Date.now())/1000));el.textContent=seconds?'Mobilization: '+durationText(seconds):'Ready to settle · refresh wars';});},1000);
+let sectorLiveBusy=false,sectorLiveLast=0;
+async function refreshAllianceLive(force=false){
+ if(document.hidden||tab!=='Alliance'||!cloudSession||allianceUI.busy||sectorLiveBusy||!allianceUI.membership||!allianceUI.own)return;
+ const identity=genesisIdentity(),q=allianceUI,base=q.own.id,member=q.membership;
+ const now=Date.now(),due=(q.sectorWars||[]).filter(w=>!w.result&&Date.parse(w.ends_at)<=now);
+ if(!force&&now-sectorLiveLast<(due.length?2500:5000))return;
+ sectorLiveBusy=true;sectorLiveLast=now;allianceUI.busy=true;
+ try{
+  const fresh={...q,sectorWars:[],sectorCommitments:[]};await loadSectorWars(fresh);
+  if(identity!==genesisIdentity()||q.membership!==member||q.own?.id!==base)return;
+  let settled=false;
+  for(const w of fresh.sectorWars.filter(w=>!w.result&&Date.parse(w.ends_at)<=Date.now()).slice(0,5)){
+   if(identity!==genesisIdentity())return;
+   try{await cloudRequest('/rest/v1/afterlight_sector_actions','POST',{war_id:w.id,base_id:base},true,{Prefer:'return=minimal'});settled=true;}catch(err){/* server scheduler retries capacity or concurrent settlement */}
+  }
+  if(settled)await loadSectorWars(fresh);
+  if(identity!==genesisIdentity()||q.membership!==member||q.own?.id!==base)return;
+  const changed=JSON.stringify(q.sectorWars)!==JSON.stringify(fresh.sectorWars)||JSON.stringify(q.sectorCommitments)!==JSON.stringify(fresh.sectorCommitments);
+  q.sectorWars=fresh.sectorWars;q.sectorCommitments=fresh.sectorCommitments;
+  if(changed){if(settled)await loadAlliances();q.rev++;if(tab==='Alliance')renderOnlineAlliance();if(settled)refreshGenesisCommand();}
+ }catch(err){/* preserve previous display on transient failure */}
+ finally{sectorLiveBusy=false;allianceUI.busy=false;}
+}
+setInterval(()=>{
+ document.querySelectorAll('[data-sector-clock]').forEach(el=>{const seconds=Math.max(0,Math.ceil((Date.parse(el.dataset.sectorClock)-Date.now())/1000));el.textContent=seconds?'Mobilization: '+durationText(seconds):'Settling battle…';});
+ refreshAllianceLive();
+},1000);
 async function loadSectorWars(q){
  q.sectorWars=[];q.sectorCommitments=[];
  if(!q.membership||!q.own)return;
@@ -700,7 +726,7 @@ function restoreCivilization(raw,message){
  saveBlocked=true;
  location.reload();
 }
-function save(){if(saveBlocked)return;try{const now=Date.now(),raw=JSON.stringify(s);if(now-lastBackupAt>=60000){const prev=localStorage.getItem(key);if(prev){try{parseCivilizationSave(prev);localStorage.setItem(backupKey,prev);}catch(e){}}lastBackupAt=now;}localStorage.setItem(key,raw);storage=true;}catch(e){storage=false;}}
+function save(passive=false){if(saveBlocked)return;try{const now=Date.now(),raw=JSON.stringify(s);if(now-lastBackupAt>=60000){const prev=localStorage.getItem(key);if(prev){try{parseCivilizationSave(prev);localStorage.setItem(backupKey,prev);}catch(e){}}lastBackupAt=now;}localStorage.setItem(key,raw);storage=true;if(!passive)queueImmediateBackup();}catch(e){storage=false;}}
 function prodRates(){
   const base={
     food:surfaceRate('food')+s.l.farm*0.72 + s.people*0.02,
@@ -764,6 +790,7 @@ function currentDaily(){
   ];
 }
 function tick(){
+ const completionDue=[s.queue,s.surfaceQueue,s.researchQueue,s.gather,s.training,s.raid,s.bossRun,...s.armies].some(q=>q&&Number(q.end)<=Date.now());
  if(depotAdvance()&&$('depotSheet')&&$('modal').classList.contains('show'))depotSheet();
  if(s.bossRun&&Date.now()>=s.bossRun.end){const b=s.bossRun;const win=b.power>=b.enemy;const injured=win?0:Math.min(Math.max(0,s.guards-s.injured),3);s.injured+=injured;if(win){s.bossWins++;reward({parts:4,manuals:2,alloy:300,diamond:25});}s.reports.unshift({name:'Leviathan',win,power:b.power,enemy:b.enemy,injured,leaders:b.leaders,formation:'Boss assault',at:Date.now()});s.reports=s.reports.slice(0,30);s.bossRun=null;s.bossCooldown=Date.now()+60000;s.message=win?'Leviathan defeated. Legendary materials recovered.':'Leviathan repelled your forces.';}
 
@@ -794,7 +821,7 @@ function tick(){
   if(s.gather && now>=s.gather.end){reward({[s.gather.resource]:s.gather.amount});s.gathered++;s.message='Gathering convoy returned: '+s.gather.amount+' '+s.gather.resource;s.gather=null;}
   if(s.training && now>=s.training.end){s[s.training.unit]+=s.training.count;s.message=`Training complete: ${s.training.count} ${s.training.unit}.`;s.training=null;}
   if(s.raid&&now>=s.raid.end){const enemy=s.raid.power,power=defense(),win=power>=enemy;let injured=win?0:Math.min(2,Math.max(0,s.guards-s.injured));s.injured+=injured;if(win){reward({alloy:200,parts:1,diamond:10});s.raidWins++;}else{s.res.alloy=Math.max(0,s.res.alloy-100);}s.reports.push({name:'Bunker defense · '+s.raid.name,power,enemy,win,injured});s.reports=s.reports.slice(-30);s.message=win?'Raid repelled! Rewards recovered.':'Raid breached defenses. Lost up to 100 alloy.';s.raid=null;s.raidCooldown=now+60000;}
-  save();
+  save(!completionDue);
 }
 function canAfford(costObj){ return Object.entries(costObj).every(([k,v])=> (k in s.res ? s.res[k] : s.inv[k]||0) >= v); }
 function spend(costObj){ if(!canAfford(costObj)) return false; for(const [k,v] of Object.entries(costObj)){ if(k in s.res) s.res[k]-=v; else s.inv[k]-=v; } return true; }
@@ -1924,7 +1951,17 @@ async function pollRegionCities(){
  finally{regionCityPollBusy=false;}
 }
 setInterval(pollRegionCities,15000);
-setInterval(()=>{if(tab==='HQ'&&!document.hidden)refreshGenesisCommand();},20000);
+let observedConstructionEnd=null,observedConstructionIdentity=null;
+setInterval(()=>{
+ if(document.hidden||!cloudSession||tab!=='HQ')return;
+ const identity=genesisIdentity();if(observedConstructionIdentity!==identity){observedConstructionIdentity=identity;observedConstructionEnd=null;}
+ const orders=genesisCommand.identity===identity?genesisCommand.construction||[]:[];
+ const next=orders.find(o=>Date.parse(o.ready_at)>Date.now());
+ if(observedConstructionEnd!==null&&observedConstructionEnd<=Date.now()){observedConstructionEnd=null;refreshGenesisCommand().then(updateGenesisCommandPanel);}
+ if(next)observedConstructionEnd=Date.parse(next.ready_at);
+ updateGenesisCommandPanel();
+},1000);
+setInterval(()=>{if(tab==='HQ'&&!document.hidden)refreshGenesisCommand().then(updateGenesisCommandPanel);},8000);
 window.addEventListener('online',()=>{pollRegionCities();$('genesisAtlas')?.refreshCities?.();});
 function setGenesisLayer(id){if(!['close','region','global'].includes(id))return;genesisLayer=id;const panel=document.getElementById('sharedWorld');if(!panel)return;panel.dataset.layer=id;const atlas=$('genesisAtlas');if(atlas){atlas.hidden=id!=='global';if(id==='global'&&atlas.dataset.ready!=='1')atlas.dataset.ready='';}if(id==='global'){clearWorld3();mountGenesisAtlas();}else if(!world3&&world3On&&$('world3host'))mountWorld3();panel.querySelectorAll('[data-genesislayer]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.genesislayer===id)));if(world3&&id!=='global'){world3.reset();if(id==='close')world3.zoom(2.2);}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-genesislayer]');if(b)setGenesisLayer(b.dataset.genesislayer);});
@@ -2156,6 +2193,13 @@ function cloudStatus(t){const e=document.getElementById('cloudStatus');if(e)e.te
 function cloudPanel(){const c=cloudConfig();openSheet(`<button class="close" data-act="close">Close ✕</button><h2>CONNECTED WORLDS</h2><p>Automatic private backup beta. Your local civilization remains playable offline.</p><div class="card"><h3>Player account</h3><p>${cloudSession?'Signed in':c?'Project configured · sign in to continue':'Backend not configured · local mode'}</p><label>Email <input id="cloudEmail" type="email" autocomplete="email" style="width:100%;padding:10px"></label><label>Password <input id="cloudPass" type="password" autocomplete="current-password" style="width:100%;padding:10px"></label><div class="row"><button data-cloud="signup">Create account</button><button data-cloud="login">Sign in</button>${cloudSession?'<button data-cloud="logout">Sign out</button>':'<button data-cloud="resend">Resend confirmation</button>'}${cloudSession?'<button data-cloud="deletion">Request account deletion</button>':''}</div></div><div class="card"><h3>Civilization backup</h3><p>Automatic backup runs every minute when connected. If another device has a different backup, automatic saving pauses. Manual restore replaces this device's current civilization.</p><div class="row"><button data-cloud="save">Upload backup</button><button data-cloud="load">Restore backup</button><button data-cloud="export">Export local backup</button></div></div><div class="card"><h3>Developer setup</h3><p>Use your own Supabase project URL and public anon key. Never enter a secret or service-role key.</p><input id="cloudUrl" placeholder="https://project.supabase.co" style="width:100%;padding:10px"><input id="cloudKey" placeholder="Public anon key" style="width:100%;padding:10px"><button data-cloud="config">Connect project</button></div><p id="cloudStatus" role="status">${cloudSession?'Player account connected.':c?'Ready to sign in.':'Local mode active.'}</p>`);if(c){document.getElementById('cloudUrl').value=c.url;document.getElementById('cloudKey').value=c.key;}}
 async function cloudRequest(path,method='GET',body,auth=false,extra={}){const c=cloudConfig();if(!c)throw Error('Configure your Supabase project first.');if(auth)await refreshPlayerSession();const headers={'apikey':c.key,'Content-Type':'application/json',...extra};if(auth)headers.Authorization='Bearer '+cloudSession.access_token;const r=await fetch(c.url+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});let data;const raw=await r.text();try{data=JSON.parse(raw)}catch{data=null}if(!r.ok){const err=Error(data?.msg||data?.message||data?.error_description||'Request failed: '+r.status);err.code=data?.error_code||data?.code;throw err;}return data;}
 // Automatic private backup: never overwrite an unseen or changed server snapshot.
+let immediateBackupTimer=null,immediateBackupDirty=false,immediateBackupIdentity=null;
+function queueImmediateBackup(){
+ if(!cloudSession||saveBlocked||!storage)return;
+ const identity=backupIdentity(cloudSession.user.id);if(immediateBackupIdentity!==identity){immediateBackupDirty=false;immediateBackupIdentity=identity;}
+ immediateBackupDirty=true;if(immediateBackupTimer!==null)return;
+ immediateBackupTimer=setTimeout(()=>{immediateBackupTimer=null;if(immediateBackupDirty&&cloudSession&&immediateBackupIdentity===backupIdentity(cloudSession.user.id))autoCloudBackup();},300);
+}
 let autoBackupBusy=false,autoBackupStatus='Sign in to enable cloud backup';
 const backupOwnerKey=key+'_cloud_owner',backupRevisionKey=key+'_cloud_revision';
 function backupIdentity(user){return cloudConfig().url+'|'+user;}
@@ -2172,6 +2216,7 @@ async function autoCloudBackup(){
   const remote=rows?.[0]?.updated_at||null,known=backupMeta(backupRevisionKey);
   if(remote&&(!owner||known!==remote)){autoBackupStatus='Paused: existing cloud backup needs review';return;}
   const raw=JSON.stringify(s);parseCivilizationSave(raw);
+  if(immediateBackupIdentity===identity)immediateBackupDirty=false;
   const snapshot=JSON.parse(raw),stamp=new Date().toISOString(),filter='?user_id=eq.'+encodeURIComponent(user)+'&updated_at=eq.'+encodeURIComponent(remote||'');
   if(!owner)localStorage.setItem(backupOwnerKey,identity);
   if(remote){
@@ -2185,7 +2230,7 @@ async function autoCloudBackup(){
   }
   autoBackupStatus='Cloud backup saved '+new Date().toLocaleTimeString();
  }catch(err){autoBackupStatus='Cloud backup pending: '+(err.message||'Retry on next connection');}
- finally{autoBackupBusy=false;}
+ finally{autoBackupBusy=false;if(immediateBackupDirty&&immediateBackupIdentity===identity&&cloudSession?.user?.id===user&&!autoBackupStatus.startsWith('Paused')&&!autoBackupStatus.startsWith('Cloud backup pending'))queueImmediateBackup();}
 }
 let cloudBusy=false;
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-cloud]');if(!b||cloudBusy)return;cloudBusy=true;b.disabled=true;try{const a=b.dataset.cloud;if(a==='deletion'){if(!confirm('Request permanent deletion of your Genesis cloud account and its game data? Your offline save stays on this device.'))return;await cloudRequest('/rest/v1/rpc/afterlight_request_account_deletion','POST',{},true);cloudStatus('Deletion request received. Your account is pending review.');}else if(a==='config'){const url=document.getElementById('cloudUrl').value.trim().replace(/\/$/,'');const k=document.getElementById('cloudKey').value.trim();if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)||!k||k.startsWith('sb_secret_'))throw Error('Enter a valid Supabase URL and public key.');if(k.split('.').length===3){let payload=JSON.parse(atob(k.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));if(payload.role!=='anon')throw Error('Only the public anon key is allowed.');}else if(!k.startsWith('sb_publishable_'))throw Error('Use the public anon or publishable key.');localStorage.setItem('afterlight_cloud_config',JSON.stringify({url,key:k}));setPlayerSession(null);cloudStatus('Project saved. Sign in next.');}else if(['login','signup','resend'].includes(a)){
@@ -2224,12 +2269,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-clou
  if(saveBlocked)recoverySheet();else if(confirmationNotice){cloudPanel();cloudStatus(confirmationNotice);}else if(new URLSearchParams(location.search).get('account')==='deletion')cloudPanel();else if(!s.prologueSeen&&!s.flags?.knock&&s.chapter===0)openingStory();
  $('bootBanner')?.remove();
  setInterval(()=>{if(!document.hidden)render();},1000);
- setInterval(()=>{if(!document.hidden)autoCloudBackup();},60000);
+ setInterval(()=>{if(!document.hidden)autoCloudBackup();},15000);
  setTimeout(autoCloudBackup,5000);
  setTimeout(refreshGenesisCommand,3000);
  window.addEventListener('online',autoCloudBackup);
- document.addEventListener('visibilitychange',()=>{if(document.hidden)save();else render();});
- window.addEventListener('pagehide',save);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){save();autoCloudBackup();}else{render();autoCloudBackup();refreshGenesisCommand();refreshAllianceLive(true);pollRegionCities();$('genesisAtlas')?.refreshCities?.();}});
+ window.addEventListener('pagehide',()=>{save();autoCloudBackup();});
 </script>
 
 <script>
