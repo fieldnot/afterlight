@@ -2154,10 +2154,12 @@ function mountGenesisAtlas(){
    const rallies=await cloudRequest('/rest/v1/afterlight_rallies?select=id,leader_base,progress,launches_at&alliance_id=eq.'+encodeURIComponent(id)+'&launches_at=gt.'+encodeURIComponent(new Date().toISOString())+'&limit=14','GET',undefined,true)||[];
    if(!current())return;
    if(!rallies.length){rallyOverlay.rows=[];return;}
-   const ids=rallies.map(v=>v.leader_base).join(',');
-   const bases=await cloudRequest('/rest/v1/afterlight_bases?select=id,x,y&world_id=eq.1&id=in.('+ids+')','GET',undefined,true)||[];
+   const hits=await cloudRequest('/rest/v1/afterlight_rally_contributions?select=rally_id,base_id,power&rally_id=in.('+rallies.map(v=>v.id).join(',')+')&limit=1400','GET',undefined,true)||[];
    if(!current())return;
-   rallyOverlay.rows=rallies.map(v=>({...v,base:bases.find(b=>b.id===v.leader_base)})).filter(v=>v.base);
+   const ids=[...new Set([...rallies.map(v=>v.leader_base),...hits.map(v=>v.base_id)])];
+   const bases=[];for(let i=0;i<ids.length;i+=80){bases.push(...(await cloudRequest('/rest/v1/afterlight_bases?select=id,x,y&world_id=eq.1&id=in.('+ids.slice(i,i+80).join(',')+')','GET',undefined,true)||[]));if(!current())return;}
+   if(!current())return;
+   rallyOverlay.rows=rallies.map(v=>({...v,base:bases.find(b=>b.id===v.leader_base),contributors:hits.filter(h=>h.rally_id===v.id).map(h=>({...h,base:bases.find(b=>b.id===h.base_id)})).filter(h=>h.base)})).filter(v=>v.base);
   }catch{}finally{rallyOverlayBusy=false;if(current())paintTraffic();}
  }
  function paintTraffic(){
@@ -2171,11 +2173,16 @@ function mountGenesisAtlas(){
   if(rallyOverlay.identity===genesisIdentity())for(const rally of rallyOverlay.rows){
    const end=Date.parse(rally.launches_at);if(end<=now)continue;
    const x=w/2+(rally.base.x-atlasCamera.x)*scale,y=h/2+(rally.base.y-atlasCamera.y)*scale;
+   for(const hit of rally.contributors||[]){
+    const sx=w/2+(hit.base.x-atlasCamera.x)*scale,sy=h/2+(hit.base.y-atlasCamera.y)*scale;
+    if(Math.max(x,sx)<0||Math.min(x,sx)>w||Math.max(y,sy)<0||Math.min(y,sy)>h)continue;
+    ink.strokeStyle='#e3c37a88';ink.lineWidth=1;ink.setLineDash([3,5]);ink.beginPath();ink.moveTo(sx,sy);ink.lineTo(x,y);ink.stroke();ink.setLineDash([]);
+   }
    if(x<-45||x>w+45||y<-45||y>h+45)continue;
    ink.save();ink.translate(x,y);
    const progress=Math.min(1,Math.max(0,Number(rally.progress)/300||0));
    ink.strokeStyle='#e9bd6a';ink.lineWidth=2;ink.beginPath();ink.arc(0,0,24,-Math.PI/2,-Math.PI/2+2*Math.PI*progress);ink.stroke();
-   ink.fillStyle='#172522e8';ink.fillRect(-48,27,96,27);ink.fillStyle='#ffe1a0';ink.textAlign='center';ink.font='bold 10px system-ui';ink.fillText('Rally assembly',0,38);ink.font='10px system-ui';ink.fillText(Math.ceil((end-now)/1000)+'s · '+Math.round(progress*300)+'/300',0,49);
+   ink.fillStyle='#172522e8';ink.fillRect(-48,27,96,27);ink.fillStyle='#ffe1a0';ink.textAlign='center';ink.font='bold 10px system-ui';ink.fillText('Rally · '+(rally.contributors||[]).length+' joined',0,38);ink.font='10px system-ui';ink.fillText(Math.ceil((end-now)/1000)+'s · '+Math.round(progress*300)+'/300',0,49);
    for(let j=0;j<3;j++){const a=j*Math.PI*2/3;ink.save();ink.translate(Math.cos(a)*19,Math.sin(a)*19);ink.rotate(a+Math.PI);ink.fillStyle='#192724';ink.fillRect(-6,-4,12,8);ink.fillStyle='#9ab192';ink.fillRect(-4,-2,8,4);ink.restore();}
    ink.restore();moving=true;
   }
@@ -2195,7 +2202,9 @@ function mountGenesisAtlas(){
    ink.fillStyle='#ffe8aa';ink.fillRect(7,-3,2,1);ink.fillRect(7,2,2,1);ink.restore();
    moving=true;
   }
-  const marches=(shared.marches||[]).filter(m=>(m.attacker_id===home.id||m.defender_id===home.id)&&Date.parse(m.arrives_at)>now);
+  const live=combatLive?.identity===genesisIdentity()&&combatLive.base===home.id?combatLive:null;
+  const settled=new Set((live?.reports||[]).map(r=>r.march_id));
+  const marches=(live?.marches||shared.marches||[]).filter(m=>(m.attacker_id===home.id||m.defender_id===home.id)&&!settled.has(m.id)&&Date.parse(m.arrives_at)>now);
   if(marches.length){
    const cities=new Map([...atlasCities,...shared.rows,home].map(b=>[b.id,b]));
    for(const m of marches){
@@ -2826,7 +2835,7 @@ async function refreshCombatLive(){
  cloudRequest('/rest/v1/afterlight_marches?select=id,attacker_id,defender_id,launched_at,arrives_at,deployed,doctrine,commander,attack_bonus,equipment_bonus&order=launched_at.desc&limit=60'+filter,'GET',undefined,true),
  cloudRequest('/rest/v1/afterlight_battle_reports?select=march_id,attacker_id,defender_id,result,attacker_losses,defender_losses,attacker_wounded,defender_wounded,loot,resolved_at&order=resolved_at.desc&limit=60'+filter,'GET',undefined,true)]);
  if(identity!==genesisIdentity()||shared.own?.id!==base)return;
- combatLive={identity,base,marches:marches||[],reports:reports||[]};renderCombatAlert();
+ combatLive={identity,base,marches:marches||[],reports:reports||[]};renderCombatAlert();if(tab==='Shared'&&genesisLayer==='global')$('genesisAtlas')?.paintTraffic?.();
  }catch{}finally{combatLiveBusy=false;}
 }
 setInterval(refreshCombatLive,3000);
