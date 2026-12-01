@@ -814,12 +814,13 @@ function restoreCivilization(raw,message,cloudSource=null){
  if(cloudSource&&cloudSession&&cloudSource.identity===backupIdentity(cloudSession.user.id)){
   localStorage.setItem(backupOwnerKey,cloudSource.identity);
   localStorage.setItem(backupRevisionKey,cloudSource.revision);
+  localStorage.removeItem(backupPendingKey);
  }
  saveBlocked=true;
  location.reload();
 }
 let lastLocalWrite=0;
-function save(passive=false){if(saveBlocked)return;try{const now=Date.now();if(passive&&storage&&now-lastLocalWrite<3000)return;const raw=JSON.stringify(s);if(now-lastBackupAt>=60000){const prev=localStorage.getItem(key);if(prev){try{parseCivilizationSave(prev);localStorage.setItem(backupKey,prev);}catch(e){}}lastBackupAt=now;}localStorage.setItem(key,raw);lastLocalWrite=now;storage=true;if(!passive)queueImmediateBackup();}catch(e){storage=false;}}
+function save(passive=false,raw){if(saveBlocked)return;try{const now=Date.now();if(passive&&storage&&now-lastLocalWrite<3000)return;raw??=JSON.stringify(s);if(now-lastBackupAt>=60000){const prev=localStorage.getItem(key);if(prev){try{parseCivilizationSave(prev);localStorage.setItem(backupKey,prev);}catch(e){}}lastBackupAt=now;}localStorage.setItem(key,raw);lastLocalWrite=now;storage=true;if(!passive)queueImmediateBackup();}catch(e){storage=false;}}
 function prodRates(){
   const base={
     food:surfaceRate('food')+s.l.farm*0.72 + s.people*0.02,
@@ -1548,6 +1549,7 @@ function manageGear(cmdId){
  }
  document.addEventListener('click',e=>{
    const b=e.target.closest('[data-act]'); if(!b||b.disabled) return; tick();
+   const before=JSON.stringify(s);
    const parts=b.dataset.act.split(':');
    const act=parts[0]; if(s.bossRun&&['march','deploy','launch','dispatch'].includes(act)){s.message='Your army is fighting Leviathan.';render();return;}
    if(act==='legendboss'&&s.l.core>=3&&!s.bossRun&&!s.armies.length&&Date.now()>=s.bossCooldown&&unitsHome()>0&&spend({energy:100})){s.bossRun={end:Date.now()+30000,power:armyPower(),enemy:60+s.bossWins*25,leaders:[...s.commanders]};s.message='Leviathan challenge started.';}
@@ -1691,9 +1693,11 @@ function manageGear(cmdId){
    }
    if(act==='loginreward'&&s.loginDay!==dayKey()){const r=loginReward();s.loginStreak=s.loginDay===dayKey(-1)?s.loginStreak+1:1;s.loginDay=dayKey();reward(r);vipGain(35);s.message='Daily supply drop collected.';}
    if(act==='allytech'){const k=parts[1];if(s.alliance&&['industry','fortification'].includes(k)&&s.allianceTech[k]<5){const cost=30*(s.allianceTech[k]+1);if(s.allianceCoins>=cost){s.allianceCoins-=cost;s.allianceTech[k]++;s.message='Alliance research completed.';}}}
+   const after=JSON.stringify(s);
+   if(after!==before)save(false,after);
    citySignature=''; render();
  });
-// Connected Worlds: optional private cloud backup, not authoritative multiplayer.
+// Connected Worlds keeps private campaign backups separate from the shared world.
 const sessionKey='afterlight_player_session';
 function readPlayerSession(){
  try{
@@ -1703,8 +1707,19 @@ function readPlayerSession(){
  return null;
 }
 let cloudSession=readPlayerSession(),refreshPending=null;
-function setPlayerSession(session){
+function setPlayerSession(session,{persist=true,previousIdentity=genesisIdentity()}={}){
  cloudSession=session;
+ if(previousIdentity!==genesisIdentity()){
+  shared={...initialSharedState(),version:shared.version+1};
+  dispatchAccount=null;
+  atlasCities=[];atlasCamera={x:1024,y:1024,z:1};atlasNote='';
+  nextWorldCamera=null;
+  allianceUI=initialAllianceState();
+  allianceRendered=-1;
+  closeSheet();
+  setBackupStatus(cloudSession?'Checking cloud backup…':'Sign in to enable cloud backup');
+ }
+ if(!persist)return;
  try{
   if(session)localStorage.setItem(sessionKey,JSON.stringify({project:cloudConfig().url,session}));
   else localStorage.removeItem(sessionKey);
@@ -1727,10 +1742,12 @@ function refreshPlayerSession(){
  return promise;
 }
 window.addEventListener('storage',event=>{
- if(event.key===sessionKey||event.key==='afterlight_cloud_config'||event.key===null)cloudSession=readPlayerSession();
+ if(event.key===sessionKey||event.key==='afterlight_cloud_config'||event.key===null)setPlayerSession(readPlayerSession(),{persist:false,previousIdentity:event.key==='afterlight_cloud_config'&&cloudSession?(asCloudProject(event.oldValue)+'|'+cloudSession.user.id):genesisIdentity()});
 });
-let allianceUI={list:[],members:[],messages:[],rallies:[],contributions:[],rewards:[],own:null,membership:null,status:'Refresh to discover alliances on Genesis.',busy:false,rev:0};let allianceRendered=-1;
-let shared={x:1024,y:1024,rows:[],marches:[],army:null,equipment:[],competition:null,sites:[],expeditions:[],pve:[],researchTier:1,trainingDays:0,reports:[],territories:[],landmarks:[{code:'capital',name:'The Dominion Citadel',x:1032,y:1032}],own:null,status:'Sign in to enter Genesis.',busy:false,version:0};
+function initialAllianceState(){return {list:[],members:[],messages:[],rallies:[],contributions:[],rewards:[],own:null,membership:null,status:'Refresh to discover alliances on Genesis.',busy:false,rev:0};}
+let allianceUI=initialAllianceState(),allianceRendered=-1;
+function initialSharedState(){return {x:1024,y:1024,rows:[],marches:[],army:null,equipment:[],competition:null,sites:[],expeditions:[],pve:[],researchTier:1,trainingDays:0,reports:[],territories:[],landmarks:[{code:'capital',name:'The Dominion Citadel',x:1032,y:1032}],own:null,status:cloudSession?'Connecting to Genesis…':'Sign in to enter Genesis.',busy:false,version:0};}
+let shared=initialSharedState();
 let sharedRendered=-1,world3=null,world3On=true;try{world3On=localStorage.getItem('afterlight_world_graphics')!=='2d'}catch{}function clearWorld3(){if(world3){world3.dispose();world3=null}}
 function allianceEscape(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function loadAlliances(){if(!cloudSession)throw Error('Sign in first.');const mine=await cloudRequest('/rest/v1/afterlight_bases?select=id,callsign&world_id=eq.1&owner_id=eq.'+encodeURIComponent(cloudSession.user.id),'GET',undefined,true);allianceUI.own=mine[0]||null;allianceUI.list=await cloudRequest('/rest/v1/afterlight_alliances?select=id,name,tag,founder_base&world_id=eq.1&order=created_at.desc&limit=100','GET',undefined,true)||[];allianceUI.directoryLoaded=true;allianceUI.membership=null;allianceUI.members=[];allianceUI.messages=[];allianceUI.rallies=[];allianceUI.contributions=[];allianceUI.rewards=[];if(allianceUI.own){const m=await cloudRequest('/rest/v1/afterlight_memberships?select=alliance_id&base_id=eq.'+allianceUI.own.id,'GET',undefined,true);allianceUI.membership=m[0]?.alliance_id||null;const ownId=allianceUI.membership;if(ownId){allianceUI.members=await cloudRequest('/rest/v1/afterlight_memberships?select=base_id,afterlight_bases(callsign)&alliance_id=eq.'+ownId+'&limit=100','GET',undefined,true)||[];}}allianceUI.territoryRankings=await cloudRequest('/rest/v1/afterlight_territory_rankings?select=id,tag,name,rank,score,sectors,fortress_levels,captures&world_id=eq.1&order=rank.asc,id.asc&limit=50','GET',undefined,true)||[];await loadWeeklyBattle(allianceUI);allianceUI.totalSectors=null;if(allianceUI.membership){const owned=await cloudRequest('/rest/v1/afterlight_territories?select=sector_x,sector_y&world_id=eq.1&alliance_id=eq.'+allianceUI.membership+'&limit=1000','GET',undefined,true);allianceUI.totalSectors=owned.length;allianceUI.ownedSectors=owned;allianceUI.fortifications=await cloudRequest('/rest/v1/afterlight_fortifications?select=sector_x,sector_y,level&world_id=eq.1&alliance_id=eq.'+allianceUI.membership+'&limit=200','GET',undefined,true)||[];await loadAllianceOps();await loadSectorWars(allianceUI);}allianceUI.status=allianceUI.own?'Genesis alliance network connected.':'Establish a Genesis civilization first.';}
@@ -2540,10 +2557,11 @@ function mountGenesisAtlas(){
    const current=()=>generation===scoutGeneration&&host.isConnected&&cloudSession?.user?.id===user&&genesisLayer==='global';
    if(!current())return;
    try{
-    const rows=await cloudRequest('/rest/v1/afterlight_bases?select=id,callsign,x,y,shield_until,hq_visual_level&world_id=eq.1&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom+'&order=x.asc,y.asc&limit=201','GET',undefined,true);
-    if(!current())return;
-    let npcs=[];
-    try{npcs=await cloudRequest('/rest/v1/afterlight_npc_factions?select=id,name,personality,x,y,hq,troops,supplies,defense,research,last_action&world_id=eq.1&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom,'GET',undefined,true)||[];}catch{}
+    const boundsFilter='&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom;
+    const [rows,npcs]=await Promise.all([
+     cloudRequest('/rest/v1/afterlight_bases?select='+cityFields+'&world_id=eq.1'+boundsFilter+'&order=x.asc,y.asc&limit=201','GET',undefined,true),
+     cloudRequest('/rest/v1/afterlight_npc_factions?select=id,name,personality,x,y,hq,troops,supplies,defense,research,last_action&world_id=eq.1'+boundsFilter,'GET',undefined,true).then(rows=>rows||[]).catch(()=>[])
+    ]);
     if(!current())return;
     atlasCities=[...rows.slice(0,200),...npcs.map(n=>({...n,id:'npc:'+n.id,callsign:n.name,npc:true}))];
     if(shared.own&&!atlasCities.some(city=>city.id===shared.own.id))atlasCities.push(shared.own);
@@ -2554,7 +2572,7 @@ function mountGenesisAtlas(){
    if(current())scheduleDraw();
   },180);
  }
- host.refreshCities=()=>{scoutCities(true);refreshNpcIntel();scheduleDraw();};
+ host.refreshCities=()=>{scoutCities(true);refreshNpcIntel();};
 
 }
 document.addEventListener('click',e=>{
@@ -2571,7 +2589,7 @@ document.addEventListener('click',e=>{
  if(city){focusAtlasCity(city);$('genesisAtlas')?.redrawAtlas?.();atlasCitySheet(city);}
 });
 window.addEventListener('resize',()=>$('genesisAtlas')?.redrawAtlas?.());
-setInterval(()=>{if(!document.hidden&&tab==='Shared'&&genesisLayer==='global')$('genesisAtlas')?.refreshCities?.();},3000);
+setInterval(()=>{if(!document.hidden&&tab==='Shared'&&genesisLayer==='global')$('genesisAtlas')?.refreshCities?.();},1500);
 // Lightweight regional city polling; do not reload terrain or battle data on every tick.
 let regionCityPollBusy=false;
 async function pollRegionCities(){
@@ -2599,7 +2617,7 @@ async function pollRegionCities(){
  }catch(err){/* keep the existing map during transient failures */}
  finally{regionCityPollBusy=false;}
 }
-setInterval(pollRegionCities,3000);
+setInterval(pollRegionCities,1500);
 let observedConstructionEnd=null,observedConstructionIdentity=null;
 setInterval(()=>{
  if(document.hidden||!cloudSession||tab!=='HQ')return;
@@ -2783,17 +2801,23 @@ async function retryGenesisPlacement(){
 }
 setInterval(()=>{if(cloudSession&&!shared.own)retryGenesisPlacement();},5000);
 async function connectGenesisCity(user){
+ const identity=genesisIdentity();
+ if(!identity||cloudSession.user.id!==user)return;
  try{
   const city=await ensureGenesisCity(user);
-  if(cloudSession?.user?.id!==user)return;
+  if(identity!==genesisIdentity())return;
   shared.own=city;shared.x=city.x;shared.y=city.y;
   atlasCities=[...atlasCities.filter(c=>c.id!==city.id),city];
   shared.status=city.callsign+' is on the map at '+city.x+', '+city.y+'.';
   shared.version++;
-  if(tab==='Shared')renderSharedWorld();
+  if(tab==='Shared'){
+   renderSharedWorld();
+   if(genesisLayer==='global')$('genesisAtlas')?.refreshCities?.();
+   else pollRegionCities();
+  }
   cloudStatus(shared.status);
  }catch(err){
-  if(cloudSession?.user?.id!==user)return;
+  if(identity!==genesisIdentity())return;
   shared.status='City setup failed: '+(err.message||'Try again.');
   shared.version++;
   if(tab==='Shared')renderSharedWorld();
@@ -2857,17 +2881,33 @@ setInterval(refreshCombatLive,3000);
 setInterval(renderCombatAlert,1000);
 window.addEventListener('online',refreshCombatLive);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCombatLive();});
-async function fetchSharedMarches(){shared.marches=[];shared.army=null;shared.reports=[];shared.equipment=[];if(!shared.own)return;const army=await cloudRequest('/rest/v1/afterlight_armies?select=troops,wins,losses,wounded,supplies&base_id=eq.'+shared.own.id,'GET',undefined,true);shared.army=army?.[0]||null;shared.equipment=await cloudRequest('/rest/v1/afterlight_equipment?select=commander,tier&base_id=eq.'+shared.own.id,'GET',undefined,true)||[];const research=await cloudRequest('/rest/v1/afterlight_research?select=tier&base_id=eq.'+shared.own.id,'GET',undefined,true);shared.researchTier=research?.[0]?.tier||1;const training=await cloudRequest('/rest/v1/afterlight_orders?select=training_day&base_id=eq.'+shared.own.id+'&limit=10','GET',undefined,true);shared.trainingDays=training.length;shared.reports=await cloudRequest('/rest/v1/afterlight_battle_reports?select=march_id,attacker_id,defender_id,result,attacker_losses,defender_losses,attacker_wounded,defender_wounded,loot,resolved_at&order=resolved_at.desc&limit=30','GET',undefined,true)||[];const cutoff=new Date(Date.now()-86400000).toISOString();shared.marches=await cloudRequest('/rest/v1/afterlight_marches?select=id,attacker_id,defender_id,launched_at,arrives_at,deployed,doctrine,commander,attack_bonus,equipment_bonus&arrives_at=gte.'+encodeURIComponent(cutoff)+'&order=launched_at.desc&limit=60','GET',undefined,true)||[];}
-async function sharedFetch(){const fetchingUser=cloudSession?.user.id;if(!cloudSession)throw Error('Sign in through Player account first.');const mine=await cloudRequest('/rest/v1/afterlight_bases?select=id,world_id,callsign,x,y,shield_until,hq_visual_level&world_id=eq.1&owner_id=eq.'+encodeURIComponent(cloudSession.user.id),'GET',undefined,true);shared.own=mine?.[0]||null;shared.gathering=shared.own?await cloudRequest('/rest/v1/afterlight_gathering?select=id,site_id,troops,reward,started_at,ready_at,slot,afterlight_exploration_sites(x,y,name)&base_id=eq.'+shared.own.id+'&claimed_at=is.null','GET',undefined,true)||[]:[];const loX=Math.max(0,shared.x-16),hiX=Math.min(2047,shared.x+16),loY=Math.max(0,shared.y-16),hiY=Math.min(2047,shared.y+16);shared.rows=await cloudRequest('/rest/v1/afterlight_bases?select=id,callsign,x,y,shield_until,hq_visual_level&world_id=eq.1&x=gte.'+loX+'&x=lte.'+hiX+'&y=gte.'+loY+'&y=lte.'+hiY+'&order=x.asc,y.asc&limit=1100','GET',undefined,true)||[];if(shared.rows.length){const ids=shared.rows.map(b=>b.id).join(',');const members=await cloudRequest('/rest/v1/afterlight_memberships?select=base_id,alliance_id,afterlight_alliances(tag)&base_id=in.('+ids+')','GET',undefined,true)||[];const map=new Map(members.map(m=>[m.base_id,m]));shared.rows.forEach(b=>{const m=map.get(b.id);b.allianceTag=m?.afterlight_alliances?.tag||'';b.allianceId=m?.alliance_id||null;});}const sx=Math.floor(loX/16),ex=Math.floor(hiX/16),sy=Math.floor(loY/16),ey=Math.floor(hiY/16);shared.territories=await cloudRequest('/rest/v1/afterlight_territories?select=sector_x,sector_y,alliance_id,afterlight_alliances(tag)&world_id=eq.1&sector_x=gte.'+sx+'&sector_x=lte.'+ex+'&sector_y=gte.'+sy+'&sector_y=lte.'+ey,'GET',undefined,true)||[];shared.fortifications=[];try{shared.fortifications=await cloudRequest('/rest/v1/afterlight_fortifications?select=sector_x,sector_y,level,alliance_id&world_id=eq.1&sector_x=gte.'+sx+'&sector_x=lte.'+ex+'&sector_y=gte.'+sy+'&sector_y=lte.'+ey,'GET',undefined,true)||[];}catch{};shared.landmarks=await cloudRequest('/rest/v1/afterlight_landmarks?select=code,name,x,y&world_id=eq.1','GET',undefined,true)||[];shared.sites=await cloudRequest('/rest/v1/afterlight_exploration_sites?select=id,name,kind,x,y,required_troops,reward&world_id=eq.1&x=gte.'+loX+'&x=lte.'+hiX+'&y=gte.'+loY+'&y=lte.'+hiY,'GET',undefined,true)||[];shared.sites.push(...await patrolTargets(shared.x,shared.y,16));shared.expeditions=shared.own?await cloudRequest('/rest/v1/afterlight_expeditions?select=site_id,reward&base_id=eq.'+shared.own.id+'&expedition_day=eq.'+new Date().toISOString().slice(0,10),'GET',undefined,true)||[]:[];shared.pve=shared.own?await cloudRequest('/rest/v1/afterlight_pve_orders?select=encounter,victory,casualties,reward&base_id=eq.'+shared.own.id+'&encounter_day=eq.'+new Date().toISOString().slice(0,10),'GET',undefined,true)||[]:[];await fetchSharedMarches();if(fetchingUser===cloudSession?.user.id)dispatchAccount=fetchingUser;const cities=shared.rows.length, squads=shared.gathering.length, marches=shared.marches.length;
-shared.status=[
+async function fetchSharedMarches(region=shared){region.marches=[];region.army=null;region.reports=[];region.equipment=[];if(!region.own)return;const army=await cloudRequest('/rest/v1/afterlight_armies?select=troops,wins,losses,wounded,supplies&base_id=eq.'+region.own.id,'GET',undefined,true);region.army=army?.[0]||null;region.equipment=await cloudRequest('/rest/v1/afterlight_equipment?select=commander,tier&base_id=eq.'+region.own.id,'GET',undefined,true)||[];const research=await cloudRequest('/rest/v1/afterlight_research?select=tier&base_id=eq.'+region.own.id,'GET',undefined,true);region.researchTier=research?.[0]?.tier||1;const training=await cloudRequest('/rest/v1/afterlight_orders?select=training_day&base_id=eq.'+region.own.id+'&limit=10','GET',undefined,true);region.trainingDays=training.length;region.reports=await cloudRequest('/rest/v1/afterlight_battle_reports?select=march_id,attacker_id,defender_id,result,attacker_losses,defender_losses,attacker_wounded,defender_wounded,loot,resolved_at&order=resolved_at.desc&limit=30','GET',undefined,true)||[];const cutoff=new Date(Date.now()-86400000).toISOString();region.marches=await cloudRequest('/rest/v1/afterlight_marches?select=id,attacker_id,defender_id,launched_at,arrives_at,deployed,doctrine,commander,attack_bonus,equipment_bonus&arrives_at=gte.'+encodeURIComponent(cutoff)+'&order=launched_at.desc&limit=60','GET',undefined,true)||[];}
+async function sharedFetch(){
+ const identity=genesisIdentity(),current=shared;
+ if(!identity)throw Error('Sign in through Player account first.');
+ const fetchingUser=cloudSession.user.id,region={...current};
+ const x=region.x,y=region.y;
+ const request=(path,method,body,auth)=>{
+  if(identity!==genesisIdentity())throw Error('Player account changed.');
+  return cloudRequest(path,method,body,auth);
+ };
+ const mine=await request('/rest/v1/afterlight_bases?select=id,world_id,callsign,x,y,shield_until,hq_visual_level&world_id=eq.1&owner_id=eq.'+encodeURIComponent(fetchingUser),'GET',undefined,true);region.own=mine?.[0]||null;region.gathering=region.own?await request('/rest/v1/afterlight_gathering?select=id,site_id,troops,reward,started_at,ready_at,slot,afterlight_exploration_sites(x,y,name)&base_id=eq.'+region.own.id+'&claimed_at=is.null','GET',undefined,true)||[]:[];const loX=Math.max(0,region.x-16),hiX=Math.min(2047,region.x+16),loY=Math.max(0,region.y-16),hiY=Math.min(2047,region.y+16);region.rows=await request('/rest/v1/afterlight_bases?select=id,callsign,x,y,shield_until,hq_visual_level&world_id=eq.1&x=gte.'+loX+'&x=lte.'+hiX+'&y=gte.'+loY+'&y=lte.'+hiY+'&order=x.asc,y.asc&limit=1100','GET',undefined,true)||[];if(region.rows.length){const ids=region.rows.map(b=>b.id).join(',');const members=await request('/rest/v1/afterlight_memberships?select=base_id,alliance_id,afterlight_alliances(tag)&base_id=in.('+ids+')','GET',undefined,true)||[];const map=new Map(members.map(m=>[m.base_id,m]));region.rows.forEach(b=>{const m=map.get(b.id);b.allianceTag=m?.afterlight_alliances?.tag||'';b.allianceId=m?.alliance_id||null;});}const sx=Math.floor(loX/16),ex=Math.floor(hiX/16),sy=Math.floor(loY/16),ey=Math.floor(hiY/16);region.territories=await request('/rest/v1/afterlight_territories?select=sector_x,sector_y,alliance_id,afterlight_alliances(tag)&world_id=eq.1&sector_x=gte.'+sx+'&sector_x=lte.'+ex+'&sector_y=gte.'+sy+'&sector_y=lte.'+ey,'GET',undefined,true)||[];region.fortifications=[];try{region.fortifications=await request('/rest/v1/afterlight_fortifications?select=sector_x,sector_y,level,alliance_id&world_id=eq.1&sector_x=gte.'+sx+'&sector_x=lte.'+ex+'&sector_y=gte.'+sy+'&sector_y=lte.'+ey,'GET',undefined,true)||[];}catch{};region.landmarks=await request('/rest/v1/afterlight_landmarks?select=code,name,x,y&world_id=eq.1','GET',undefined,true)||[];region.sites=await request('/rest/v1/afterlight_exploration_sites?select=id,name,kind,x,y,required_troops,reward&world_id=eq.1&x=gte.'+loX+'&x=lte.'+hiX+'&y=gte.'+loY+'&y=lte.'+hiY,'GET',undefined,true)||[];region.sites.push(...await patrolTargets(region.x,region.y,16));region.expeditions=region.own?await request('/rest/v1/afterlight_expeditions?select=site_id,reward&base_id=eq.'+region.own.id+'&expedition_day=eq.'+new Date().toISOString().slice(0,10),'GET',undefined,true)||[]:[];region.pve=region.own?await request('/rest/v1/afterlight_pve_orders?select=encounter,victory,casualties,reward&base_id=eq.'+region.own.id+'&encounter_day=eq.'+new Date().toISOString().slice(0,10),'GET',undefined,true)||[]:[];if(identity!==genesisIdentity())throw Error('Player account changed.');
+ await fetchSharedMarches(region);
+ if(identity!==genesisIdentity()||shared!==current||current.x!==x||current.y!==y)return;
+ dispatchAccount=fetchingUser;
+ const cities=region.rows.length, squads=region.gathering.length, marches=region.marches.length;
+region.status=[
   cities+' registered '+(cities===1?'civilization':'civilizations')+' in this region',
   squads+' supply '+(squads===1?'squad':'squads')+' out',
   marches+' recent combat '+(marches===1?'march':'marches')
-].join(' · ')+'.';}
+].join(' · ')+'.';
+ Object.assign(current,region);
+}
+
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-shared]');if(!b||shared.busy)return;
  const fieldCommand=b.closest('#worldOrders,#sheet')&&tab==='Shared';
  if(fieldCommand&&!cloudSession){cloudPanel();return;}
- const a=b.dataset.shared;shared.busy=true;b.disabled=true;try{if(!cloudSession)throw Error('Sign in through Player account first.');if(a==='bossloc'){const m=bossMarker();shared.x=m.x;shared.y=m.y;genesisLayer='region';await sharedFetch();await loadBoss();return;}if(a==='capital'){shared.x=1032;shared.y=1032;await sharedFetch();return;}else if(a==='claim'){await loadAlliances();const q=allianceUI,ally=q.list.find(v=>v.id===q.membership);if(!ally||ally.founder_base!==q.own?.id)throw Error('Only an alliance founder may claim land.');const sx=Math.floor(shared.x/16),sy=Math.floor(shared.y/16);if(!confirm('Claim sector '+sx+', '+sy+' for ['+ally.tag+']?'))return;await cloudRequest('/rest/v1/afterlight_territories','POST',{world_id:1,sector_x:sx,sector_y:sy,alliance_id:ally.id},true,{'Prefer':'return=minimal'});await sharedFetch();shared.status='Alliance sector claimed.';return;}else if(a==='home'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');shared.x=shared.own.x;shared.y=shared.own.y;focusAtlasCity(shared.own);}else if(a==='jump'){const v=prompt('Coordinates x,y (0–2047)',shared.x+','+shared.y);if(v===null)return;const m=v.match(/^(\d{1,4})\s*,\s*(\d{1,4})$/);if(!m||+m[1]>2047||+m[2]>2047)throw Error('Enter valid coordinates.');shared.x=+m[1];shared.y=+m[2];focusAtlasCity(shared);setGenesisLayer('global');}else if(a==='boss'||a==='strike'||a==='bossclaim'){await sharedFetch();await loadBoss();if(!bossUI.boss)throw Error('No active boss.');if(a!=='boss'){if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/'+(a==='strike'?'afterlight_boss_strikes':'afterlight_boss_claims'),'POST',{boss_id:bossUI.boss.id,base_id:shared.own.id},true,{'Prefer':'return=minimal'});await loadBoss();await fetchSharedMarches();}shared.status=a==='strike'?'World boss strike recorded.':a==='bossclaim'?'Victory reward credited.':'World boss refreshed.';return;}else if(a.startsWith('pve:')||a.startsWith('deployPve:')){
+ const a=b.dataset.shared,world=shared;world.busy=true;b.disabled=true;try{if(!cloudSession)throw Error('Sign in through Player account first.');if(a==='bossloc'){const m=bossMarker();shared.x=m.x;shared.y=m.y;genesisLayer='region';await sharedFetch();await loadBoss();return;}if(a==='capital'){shared.x=1032;shared.y=1032;await sharedFetch();return;}else if(a==='claim'){await loadAlliances();const q=allianceUI,ally=q.list.find(v=>v.id===q.membership);if(!ally||ally.founder_base!==q.own?.id)throw Error('Only an alliance founder may claim land.');const sx=Math.floor(shared.x/16),sy=Math.floor(shared.y/16);if(!confirm('Claim sector '+sx+', '+sy+' for ['+ally.tag+']?'))return;await cloudRequest('/rest/v1/afterlight_territories','POST',{world_id:1,sector_x:sx,sector_y:sy,alliance_id:ally.id},true,{'Prefer':'return=minimal'});await sharedFetch();shared.status='Alliance sector claimed.';return;}else if(a==='home'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');shared.x=shared.own.x;shared.y=shared.own.y;focusAtlasCity(shared.own);}else if(a==='jump'){const v=prompt('Coordinates x,y (0–2047)',shared.x+','+shared.y);if(v===null)return;const m=v.match(/^(\d{1,4})\s*,\s*(\d{1,4})$/);if(!m||+m[1]>2047||+m[2]>2047)throw Error('Enter valid coordinates.');shared.x=+m[1];shared.y=+m[2];focusAtlasCity(shared);setGenesisLayer('global');}else if(a==='boss'||a==='strike'||a==='bossclaim'){await sharedFetch();await loadBoss();if(!bossUI.boss)throw Error('No active boss.');if(a!=='boss'){if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/'+(a==='strike'?'afterlight_boss_strikes':'afterlight_boss_claims'),'POST',{boss_id:bossUI.boss.id,base_id:shared.own.id},true,{'Prefer':'return=minimal'});await loadBoss();await fetchSharedMarches();}shared.status=a==='strike'?'World boss strike recorded.':a==='bossclaim'?'Victory reward credited.':'World boss refreshed.';return;}else if(a.startsWith('pve:')||a.startsWith('deployPve:')){
   const [,encounter,commander]=a.split(':');
   if(!Object.hasOwn(fieldEncounters,encounter))throw Error('Unknown encounter.');
   await sharedFetch();
@@ -2889,54 +2929,130 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-shar
     const supplies=await cloudRequest('/rest/v1/rpc/afterlight_hunt_patrol','POST',{target_site:Number(site),target_wave:Number(wave)},true);
     gameFeedback('Patrol cleared · +'+Number(supplies)+' supplies');openSheet('<button class="close" data-act="close">Close ✕</button><h2>Patrol cleared</h2><p>+'+Number(supplies)+' supplies</p>'+fieldReconstruction(true)+'<button data-shared="findPatrol">Find next patrol</button>');
   }catch(err){openSheet('<button class="close" data-act="close">Close ✕</button><h2>Patrol report</h2><p>'+allianceEscape(err.message)+'</p><button data-shared="findPatrol">Find another patrol</button>');}
-  await sharedFetch();return;}else if(a.startsWith('inspect:site:')){const id=Number(a.split(':')[2]);if(!shared.sites.some(t=>t.id===id))await sharedFetch();const site=shared.sites.find(t=>t.id===id);if(!site)throw Error('Site not loaded. Refresh the region.');if(site.kind==='patrol'){patrolSheet(site);return;}if(site.kind==='outpost'){const d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>⚑ '+allianceEscape(site.name)+'</h2><p>Fortified hostile position · X '+site.x+' / Y '+site.y+'</p><div class="card"><h3>ALLIANCE ASSAULT</h3><p>Combine alliance power to reach 300 and defeat the daily fortress operation.</p><button data-maprally="'+id+'">Launch or join rally</button></div><div class="card"><h3>SOLO RECON</h3><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><button data-shared="expedition:'+id+'" '+(!shared.own||d>96||shared.expeditions.length>=3||shared.expeditions.some(v=>v.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Explore outpost</button></div>');return;}if(site.kind==='infected'){const encounters=[['scouts','Infected Scouts',85,40],['horde','Infected Horde',110,80],['alpha','Alpha Mutant',130,150]],d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>☣ '+allianceEscape(site.name)+'</h2><p>Infected patrol area · X '+site.x+' / Y '+site.y+'</p><h3>FIELD COMBAT</h3><p>Requires 20 available troops. Each encounter is limited to once per UTC day across Genesis.</p>'+encounters.map(([key,name,power,reward])=>{const r=shared.pve.find(v=>v.encounter===key);return '<div class="rankRow"><span><b>'+name+'</b><br>Threat '+power+' · '+reward+' potential supplies</span><button data-shared="pve:'+key+'" '+(!shared.own||(!r&&(shared.army?.troops||0)<20)?'disabled':'')+'>'+(r?'View report':'Engage')+'</button></div>';}).join('')+'<h3>EXPLORE THIS NEST</h3><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><button data-shared="expedition:'+id+'" '+(!shared.own||d>96||shared.expeditions.length>=3||shared.expeditions.some(v=>v.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Explore nest</button><p class="small">Patrol battles use the existing global daily encounter system; nest expeditions use this location.</p>');return;}if(site.kind==='mine'){const d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(site.name)+'</h2><p>Supply gathering · X '+site.x+' / Y '+site.y+'</p><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><p>Estimated duration: '+(Number.isFinite(d)?durationText(300+4*d+6*site.required_troops):'Establish a civilization first')+'</p><button data-shared="gatherstart:'+id+'" '+(!shared.own||d>96||(shared.gathering||[]).length>=3||(shared.gathering||[]).some(m=>m.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Send squad</button>'+gatheringPanel());return;}const done=shared.expeditions.some(v=>v.site_id===id),distance=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(site.name)+'</h2><p>'+allianceEscape(site.kind)+' · X '+site.x+' / Y '+site.y+'</p><div class="card"><b>Required troops: '+Number(site.required_troops)+'</b><p>Supply reward: '+Number(site.reward)+'</p><p>'+(done?'Already explored today':distance>96?'Outside your 96-tile expedition range':shared.expeditions.length>=3?'Daily expedition limit reached':'Available for expedition')+'</p><button data-shared="expedition:'+id+'" '+(!shared.own||done||distance>96||shared.expeditions.length>=3||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>'+(site.kind==='mine'?'Send supply expedition':'Deploy expedition')+'</button></div><p class="small">Server-backed expedition; supplies credited after successful request. Not a timed gathering march.</p>');return;}else if(a.startsWith('gatherstart:')){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_gathering','POST',{base_id:shared.own.id,site_id:Number(a.split(':')[1])},true,{'Prefer':'return=minimal'});closeSheet();shared.x=shared.own.x;shared.y=shared.own.y;await sharedFetch();shared.status='Squad dispatched. Cargo unloads at HQ when the run ends.';gameFeedback('Convoy dispatched · supplies inbound');return;}else if(a.startsWith('gatherclaim:')){const id=a.split(':')[1];const result=await cloudRequest('/rest/v1/afterlight_gathering?id=eq.'+encodeURIComponent(id)+'&claimed_at=is.null','PATCH',{claimed_at:new Date().toISOString()},true,{'Prefer':'return=representation'});if(b.closest('#modal'))closeSheet();await sharedFetch();shared.status=result?.length?'Cargo delivered · +'+Number(result[0].reward)+' Genesis supplies.':'Cargo already delivered.';if(result?.length)gameFeedback('Cargo delivered · +'+Number(result[0].reward)+' supplies');return;}else if(a.startsWith('expedition:')){const id=Number(a.split(':')[1]);await sharedFetch();const site=shared.sites.find(t=>t.id===id);if(!site||!shared.own)throw Error('Select a site and establish a civilization first.');if(!confirm('Explore '+site.name+'? Requires '+site.required_troops+' available troops. Reward up to '+site.reward+' supplies.'))return;await cloudRequest('/rest/v1/afterlight_expeditions','POST',{base_id:shared.own.id,site_id:id},true,{'Prefer':'return=minimal'});await sharedFetch();shared.status='Expedition completed. Supplies credited.';gameFeedback('Expedition complete · supplies credited');closeSheet();return;}else if(a.startsWith('season:')){await sharedFetch();await loadCompetition();if(!shared.own||!shared.competition?.season)throw Error('Season unavailable');await cloudRequest('/rest/v1/afterlight_season_claims','POST',{season_id:shared.competition.season.id,base_id:shared.own.id,stage:Number(a.split(':')[1])},true,{'Prefer':'return=minimal'});await fetchSharedMarches();await loadCompetition();shared.status='Season reward credited.';return;}else if(a==='competition'||a.startsWith('daily:')){await sharedFetch();if(a.startsWith('daily:')){if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_daily_rewards','POST',{base_id:shared.own.id,objective:a.split(':')[1]},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Daily objective reward credited.';}await loadCompetition();return;}else if(a.startsWith('craft:')){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');const commander=a.split(':')[1],tier=(shared.equipment.find(x=>x.commander===commander)?.tier||0)+1;if(tier>5)throw Error('Maximum equipment reached');const cost=[100,250,500,1000,2000][tier-1];if(!confirm('Forge equipment tier '+tier+' for '+cost+' supplies?'))return;await cloudRequest('/rest/v1/afterlight_craft_orders','POST',{base_id:shared.own.id,commander,tier},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Commander equipment forged. Bonus applies to future marches.';return;}else if(a==='heal'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_healing_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Hospital recovery completed. Remaining wounded: '+shared.army.wounded;return;}else if(a==='research'||a==='heroes'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');if(a==='research'){if(shared.researchTier>=5)throw Error('Maximum research tier reached.');if(!confirm('Upgrade research to tier '+(shared.researchTier+1)+'? Requires '+(shared.researchTier*2)+' total daily training days.'))return;await cloudRequest('/rest/v1/afterlight_research_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Research upgraded to tier '+shared.researchTier+'.';}else{alert('LEGENDARY COMMANDERS\nDustin Jr. — Infantry +5 power · Available\nLogan — Armor +5 power · '+(shared.trainingDays>=2?'Available':'Unlock at 2 training days')+'\nDamien — Air/AI +5 power · '+(shared.trainingDays>=4?'Available':'Unlock at 4 training days')+'\nResearch tier '+shared.researchTier+' · +'+((shared.researchTier-1)*5)+' attack power');}return;}else if(a==='resolve'||a==='reports'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');if(a==='resolve'){const resolved=new Set(shared.reports.map(r=>r.march_id));let count=0;for(const m of shared.marches){if(!m.deployed||resolved.has(m.id)||Date.parse(m.arrives_at)>Date.now())continue;try{await cloudRequest('/rest/v1/afterlight_resolutions','POST',{march_id:m.id},true,{'Prefer':'return=minimal'});count++;}catch(err){if(!/duplicate|already resolved/i.test(err.message))throw err;}}await fetchSharedMarches();shared.status=count+' battles resolved. Open Battle reports for results.';if(count>0)gameFeedback(count+' battle report'+(count===1?'':'s')+' ready');}else{const records=shared.reports.map(r=>{const attacking=r.attacker_id===shared.own.id,won=attacking?r.result==='attacker_win':r.result==='defender_win';return (won?'VICTORY':'DEFEAT')+' · '+(attacking?'Attack':'Defense')+' · Your losses '+(attacking?r.attacker_losses:r.defender_losses)+' · Enemy losses '+(attacking?r.defender_losses:r.attacker_losses)+' · Your wounded '+(attacking?r.attacker_wounded:r.defender_wounded)+' · Supplies '+(attacking?'+':'−')+r.loot+' · '+new Date(r.resolved_at).toLocaleString();});alert(records.join('\n')||'No resolved battles yet.');}return;}else if(a==='train'||a==='marches'){await sharedFetch();if(!shared.own)throw Error('Establish your civilization first.');if(a==='train'){await cloudRequest('/rest/v1/afterlight_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Daily training completed. +10 troops and +100 supplies, subject to caps.';}else{const rows=await cloudRequest('/rest/v1/afterlight_marches?select=attacker_id,defender_id,arrives_at,doctrine&order=launched_at.desc&limit=20','GET',undefined,true);alert(rows.length?rows.map(r=>(r.attacker_id===shared.own.id?'Outgoing':'Incoming')+' · '+(r.doctrine||'infantry')+' · '+(Date.parse(r.arrives_at)>Date.now()?'Arrival '+new Date(r.arrives_at).toLocaleString():'Arrived — resolution pending')).join('\n'):'No marches yet.');}return;}else if(a.startsWith('inspect:')){const target=shared.rows.find(r=>r.id===a.slice(8))||atlasCities.find(r=>r.id===a.slice(8));if(!target)throw Error('City unavailable. Refresh the map.');closeSheet();await sharedFetch();if(!shared.own)throw Error('Establish your civilization first.');if(target.id===shared.own.id){alert('Your civilization · '+target.x+', '+target.y);return;}if(Date.parse(target.shield_until)>Date.now()||Date.parse(shared.own.shield_until)>Date.now())throw Error('Starter protection is active for one or both bases.');openMarchFormation(target);return;}else{if(a==='west')shared.x=Math.max(0,shared.x-24);if(a==='east')shared.x=Math.min(2047,shared.x+24);if(a==='north')shared.y=Math.max(0,shared.y-24);if(a==='south')shared.y=Math.min(2047,shared.y+24);}await sharedFetch();}catch(err){shared.status=err.message||'Connection failed.';if(fieldCommand)gameFeedback(shared.status);}finally{shared.busy=false;b.disabled=false;shared.version++;if(tab==='Shared')renderSharedWorld();}});
+  await sharedFetch();return;}else if(a.startsWith('inspect:site:')){const id=Number(a.split(':')[2]);if(!shared.sites.some(t=>t.id===id))await sharedFetch();const site=shared.sites.find(t=>t.id===id);if(!site)throw Error('Site not loaded. Refresh the region.');if(site.kind==='patrol'){patrolSheet(site);return;}if(site.kind==='outpost'){const d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>⚑ '+allianceEscape(site.name)+'</h2><p>Fortified hostile position · X '+site.x+' / Y '+site.y+'</p><div class="card"><h3>ALLIANCE ASSAULT</h3><p>Combine alliance power to reach 300 and defeat the daily fortress operation.</p><button data-maprally="'+id+'">Launch or join rally</button></div><div class="card"><h3>SOLO RECON</h3><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><button data-shared="expedition:'+id+'" '+(!shared.own||d>96||shared.expeditions.length>=3||shared.expeditions.some(v=>v.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Explore outpost</button></div>');return;}if(site.kind==='infected'){const encounters=[['scouts','Infected Scouts',85,40],['horde','Infected Horde',110,80],['alpha','Alpha Mutant',130,150]],d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>☣ '+allianceEscape(site.name)+'</h2><p>Infected patrol area · X '+site.x+' / Y '+site.y+'</p><h3>FIELD COMBAT</h3><p>Requires 20 available troops. Each encounter is limited to once per UTC day across Genesis.</p>'+encounters.map(([key,name,power,reward])=>{const r=shared.pve.find(v=>v.encounter===key);return '<div class="rankRow"><span><b>'+name+'</b><br>Threat '+power+' · '+reward+' potential supplies</span><button data-shared="pve:'+key+'" '+(!shared.own||(!r&&(shared.army?.troops||0)<20)?'disabled':'')+'>'+(r?'View report':'Engage')+'</button></div>';}).join('')+'<h3>EXPLORE THIS NEST</h3><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><button data-shared="expedition:'+id+'" '+(!shared.own||d>96||shared.expeditions.length>=3||shared.expeditions.some(v=>v.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Explore nest</button><p class="small">Patrol battles use the existing global daily encounter system; nest expeditions use this location.</p>');return;}if(site.kind==='mine'){const d=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(site.name)+'</h2><p>Supply gathering · X '+site.x+' / Y '+site.y+'</p><p>'+Number(site.required_troops)+' troops · '+Number(site.reward)+' supplies</p><p>Estimated duration: '+(Number.isFinite(d)?durationText(300+4*d+6*site.required_troops):'Establish a civilization first')+'</p><button data-shared="gatherstart:'+id+'" '+(!shared.own||d>96||(shared.gathering||[]).length>=3||(shared.gathering||[]).some(m=>m.site_id===id)||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>Send squad</button>'+gatheringPanel());return;}const done=shared.expeditions.some(v=>v.site_id===id),distance=shared.own?Math.abs(site.x-shared.own.x)+Math.abs(site.y-shared.own.y):Infinity;openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(site.name)+'</h2><p>'+allianceEscape(site.kind)+' · X '+site.x+' / Y '+site.y+'</p><div class="card"><b>Required troops: '+Number(site.required_troops)+'</b><p>Supply reward: '+Number(site.reward)+'</p><p>'+(done?'Already explored today':distance>96?'Outside your 96-tile expedition range':shared.expeditions.length>=3?'Daily expedition limit reached':'Available for expedition')+'</p><button data-shared="expedition:'+id+'" '+(!shared.own||done||distance>96||shared.expeditions.length>=3||!shared.army||shared.army.troops<site.required_troops?'disabled':'')+'>'+(site.kind==='mine'?'Send supply expedition':'Deploy expedition')+'</button></div><p class="small">Server-backed expedition; supplies credited after successful request. Not a timed gathering march.</p>');return;}else if(a.startsWith('gatherstart:')){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_gathering','POST',{base_id:shared.own.id,site_id:Number(a.split(':')[1])},true,{'Prefer':'return=minimal'});closeSheet();shared.x=shared.own.x;shared.y=shared.own.y;await sharedFetch();shared.status='Squad dispatched. Cargo unloads at HQ when the run ends.';gameFeedback('Convoy dispatched · supplies inbound');return;}else if(a.startsWith('gatherclaim:')){const id=a.split(':')[1];const result=await cloudRequest('/rest/v1/afterlight_gathering?id=eq.'+encodeURIComponent(id)+'&claimed_at=is.null','PATCH',{claimed_at:new Date().toISOString()},true,{'Prefer':'return=representation'});if(b.closest('#modal'))closeSheet();await sharedFetch();shared.status=result?.length?'Cargo delivered · +'+Number(result[0].reward)+' Genesis supplies.':'Cargo already delivered.';if(result?.length)gameFeedback('Cargo delivered · +'+Number(result[0].reward)+' supplies');return;}else if(a.startsWith('expedition:')){const id=Number(a.split(':')[1]);await sharedFetch();const site=shared.sites.find(t=>t.id===id);if(!site||!shared.own)throw Error('Select a site and establish a civilization first.');if(!confirm('Explore '+site.name+'? Requires '+site.required_troops+' available troops. Reward up to '+site.reward+' supplies.'))return;await cloudRequest('/rest/v1/afterlight_expeditions','POST',{base_id:shared.own.id,site_id:id},true,{'Prefer':'return=minimal'});await sharedFetch();shared.status='Expedition completed. Supplies credited.';gameFeedback('Expedition complete · supplies credited');closeSheet();return;}else if(a.startsWith('season:')){await sharedFetch();await loadCompetition();if(!shared.own||!shared.competition?.season)throw Error('Season unavailable');await cloudRequest('/rest/v1/afterlight_season_claims','POST',{season_id:shared.competition.season.id,base_id:shared.own.id,stage:Number(a.split(':')[1])},true,{'Prefer':'return=minimal'});await fetchSharedMarches();await loadCompetition();shared.status='Season reward credited.';return;}else if(a==='competition'||a.startsWith('daily:')){await sharedFetch();if(a.startsWith('daily:')){if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_daily_rewards','POST',{base_id:shared.own.id,objective:a.split(':')[1]},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Daily objective reward credited.';}await loadCompetition();return;}else if(a.startsWith('craft:')){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');const commander=a.split(':')[1],tier=(shared.equipment.find(x=>x.commander===commander)?.tier||0)+1;if(tier>5)throw Error('Maximum equipment reached');const cost=[100,250,500,1000,2000][tier-1];if(!confirm('Forge equipment tier '+tier+' for '+cost+' supplies?'))return;await cloudRequest('/rest/v1/afterlight_craft_orders','POST',{base_id:shared.own.id,commander,tier},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Commander equipment forged. Bonus applies to future marches.';return;}else if(a==='heal'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');await cloudRequest('/rest/v1/afterlight_healing_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Hospital recovery completed. Remaining wounded: '+shared.army.wounded;return;}else if(a==='research'||a==='heroes'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');if(a==='research'){if(shared.researchTier>=5)throw Error('Maximum research tier reached.');if(!confirm('Upgrade research to tier '+(shared.researchTier+1)+'? Requires '+(shared.researchTier*2)+' total daily training days.'))return;await cloudRequest('/rest/v1/afterlight_research_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Research upgraded to tier '+shared.researchTier+'.';}else{alert('LEGENDARY COMMANDERS\nDustin Jr. — Infantry +5 power · Available\nLogan — Armor +5 power · '+(shared.trainingDays>=2?'Available':'Unlock at 2 training days')+'\nDamien — Air/AI +5 power · '+(shared.trainingDays>=4?'Available':'Unlock at 4 training days')+'\nResearch tier '+shared.researchTier+' · +'+((shared.researchTier-1)*5)+' attack power');}return;}else if(a==='resolve'||a==='reports'){await sharedFetch();if(!shared.own)throw Error('Establish a civilization first.');if(a==='resolve'){const resolved=new Set(shared.reports.map(r=>r.march_id));let count=0;for(const m of shared.marches){if(!m.deployed||resolved.has(m.id)||Date.parse(m.arrives_at)>Date.now())continue;try{await cloudRequest('/rest/v1/afterlight_resolutions','POST',{march_id:m.id},true,{'Prefer':'return=minimal'});count++;}catch(err){if(!/duplicate|already resolved/i.test(err.message))throw err;}}await fetchSharedMarches();shared.status=count+' battles resolved. Open Battle reports for results.';if(count>0)gameFeedback(count+' battle report'+(count===1?'':'s')+' ready');}else{const records=shared.reports.map(r=>{const attacking=r.attacker_id===shared.own.id,won=attacking?r.result==='attacker_win':r.result==='defender_win';return (won?'VICTORY':'DEFEAT')+' · '+(attacking?'Attack':'Defense')+' · Your losses '+(attacking?r.attacker_losses:r.defender_losses)+' · Enemy losses '+(attacking?r.defender_losses:r.attacker_losses)+' · Your wounded '+(attacking?r.attacker_wounded:r.defender_wounded)+' · Supplies '+(attacking?'+':'−')+r.loot+' · '+new Date(r.resolved_at).toLocaleString();});alert(records.join('\n')||'No resolved battles yet.');}return;}else if(a==='train'||a==='marches'){await sharedFetch();if(!shared.own)throw Error('Establish your civilization first.');if(a==='train'){await cloudRequest('/rest/v1/afterlight_orders','POST',{base_id:shared.own.id},true,{'Prefer':'return=minimal'});await fetchSharedMarches();shared.status='Daily training completed. +10 troops and +100 supplies, subject to caps.';}else{const rows=await cloudRequest('/rest/v1/afterlight_marches?select=attacker_id,defender_id,arrives_at,doctrine&order=launched_at.desc&limit=20','GET',undefined,true);alert(rows.length?rows.map(r=>(r.attacker_id===shared.own.id?'Outgoing':'Incoming')+' · '+(r.doctrine||'infantry')+' · '+(Date.parse(r.arrives_at)>Date.now()?'Arrival '+new Date(r.arrives_at).toLocaleString():'Arrived — resolution pending')).join('\n'):'No marches yet.');}return;}else if(a.startsWith('inspect:')){const target=shared.rows.find(r=>r.id===a.slice(8))||atlasCities.find(r=>r.id===a.slice(8));if(!target)throw Error('City unavailable. Refresh the map.');closeSheet();await sharedFetch();if(!shared.own)throw Error('Establish your civilization first.');if(target.id===shared.own.id){alert('Your civilization · '+target.x+', '+target.y);return;}if(Date.parse(target.shield_until)>Date.now()||Date.parse(shared.own.shield_until)>Date.now())throw Error('Starter protection is active for one or both bases.');openMarchFormation(target);return;}else{if(a==='west')shared.x=Math.max(0,shared.x-24);if(a==='east')shared.x=Math.min(2047,shared.x+24);if(a==='north')shared.y=Math.max(0,shared.y-24);if(a==='south')shared.y=Math.min(2047,shared.y+24);}await sharedFetch();}catch(err){if(shared===world){world.status=err.message||'Connection failed.';if(fieldCommand)gameFeedback(world.status);}}finally{world.busy=false;b.disabled=false;world.version++;if(tab==='Shared'&&shared===world)renderSharedWorld();}});
 
+function asCloudProject(value){try{return JSON.parse(value)?.url||defaultCloudProject();}catch{return defaultCloudProject();}}
+function defaultCloudProject(){return 'https://qnaihvyibxcipwrwshso.supabase.co';}
 function cloudConfig(){try{return JSON.parse(localStorage.getItem('afterlight_cloud_config')||'null')||{"url":"https://qnaihvyibxcipwrwshso.supabase.co","key":"sb_publishable_Kj_Si0TFHa7GPXO8IFiMkw_gk8lXhZM"}}catch{return {"url":"https://qnaihvyibxcipwrwshso.supabase.co","key":"sb_publishable_Kj_Si0TFHa7GPXO8IFiMkw_gk8lXhZM"}}}
 function cloudStatus(t){const e=document.getElementById('cloudStatus');if(e)e.textContent=t;}
-function cloudPanel(){const c=cloudConfig();openSheet(`<button class="close" data-act="close">Close ✕</button><h2>CONNECTED WORLDS</h2><p>Automatic private backup beta. Your local civilization remains playable offline.</p><div class="card"><h3>Player account</h3><p>${cloudSession?'Signed in':c?'Project configured · sign in to continue':'Backend not configured · local mode'}</p><label>Email <input id="cloudEmail" type="email" autocomplete="email" style="width:100%;padding:10px"></label><label>Password <input id="cloudPass" type="password" autocomplete="current-password" style="width:100%;padding:10px"></label><div class="row"><button data-cloud="signup">Create account</button><button data-cloud="login">Sign in</button>${cloudSession?'<button data-cloud="logout">Sign out</button>':'<button data-cloud="resend">Resend confirmation</button>'}${cloudSession?'<button data-cloud="deletion">Request account deletion</button>':''}</div></div><div class="card"><h3>Civilization backup</h3><p>Automatic backup runs every minute when connected. If another device has a different backup, automatic saving pauses. Manual restore replaces this device's current civilization.</p><div class="row"><button data-cloud="save">Upload backup</button><button data-cloud="load">Restore backup</button><button data-cloud="export">Export local backup</button></div></div><div class="card"><h3>Developer setup</h3><p>Use your own Supabase project URL and public anon key. Never enter a secret or service-role key.</p><input id="cloudUrl" placeholder="https://project.supabase.co" style="width:100%;padding:10px"><input id="cloudKey" placeholder="Public anon key" style="width:100%;padding:10px"><button data-cloud="config">Connect project</button></div><p id="cloudStatus" role="status">${cloudSession?'Player account connected.':c?'Ready to sign in.':'Local mode active.'}</p>`);if(c){document.getElementById('cloudUrl').value=c.url;document.getElementById('cloudKey').value=c.key;}}
-async function cloudRequest(path,method='GET',body,auth=false,extra={}){const c=cloudConfig();if(!c)throw Error('Configure your Supabase project first.');if(auth)await refreshPlayerSession();const headers={'apikey':c.key,'Content-Type':'application/json',...extra};if(auth)headers.Authorization='Bearer '+cloudSession.access_token;const r=await fetch(c.url+path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});let data;const raw=await r.text();try{data=JSON.parse(raw)}catch{data=null}if(!r.ok){const err=Error(data?.msg||data?.message||data?.error_description||'Request failed: '+r.status);err.code=data?.error_code||data?.code;throw err;}return data;}
-// Automatic private backup: never overwrite an unseen or changed server snapshot.
-let immediateBackupTimer=null,immediateBackupDirty=false,immediateBackupIdentity=null;
-function queueImmediateBackup(){
- if(!cloudSession||saveBlocked||!storage)return;
- const identity=backupIdentity(cloudSession.user.id);if(immediateBackupIdentity!==identity){immediateBackupDirty=false;immediateBackupIdentity=identity;}
- immediateBackupDirty=true;if(immediateBackupTimer!==null)return;
- immediateBackupTimer=setTimeout(()=>{immediateBackupTimer=null;if(immediateBackupDirty&&cloudSession&&immediateBackupIdentity===backupIdentity(cloudSession.user.id))autoCloudBackup();},300);
+function cloudPanel(){const c=cloudConfig();openSheet(`<button class="close" data-act="close">Close ✕</button><h2>CONNECTED WORLDS</h2><p>Automatic private backup beta. Your local civilization remains playable offline.</p><div class="card"><h3>Player account</h3><p>${cloudSession?'Signed in':c?'Project configured · sign in to continue':'Backend not configured · local mode'}</p><label>Email <input id="cloudEmail" type="email" autocomplete="email" style="width:100%;padding:10px"></label><label>Password <input id="cloudPass" type="password" autocomplete="current-password" style="width:100%;padding:10px"></label><div class="row"><button data-cloud="signup">Create account</button><button data-cloud="login">Sign in</button>${cloudSession?'<button data-cloud="logout">Sign out</button>':'<button data-cloud="resend">Resend confirmation</button>'}${cloudSession?'<button data-cloud="deletion">Request account deletion</button>':''}</div></div><div class="card"><h3>Civilization backup</h3><p>Progress saves to this device immediately. Cloud backup follows when you’re connected. If another device has newer progress, review the cloud backup before continuing.</p><p id="backupStatus" role="status">${autoBackupStatus}</p><div class="row"><button data-cloud="save">Upload backup</button><button data-cloud="load">Restore backup</button><button data-cloud="export">Export local backup</button></div></div><div class="card"><h3>Developer setup</h3><p>Use your own Supabase project URL and public anon key. Never enter a secret or service-role key.</p><input id="cloudUrl" placeholder="https://project.supabase.co" style="width:100%;padding:10px"><input id="cloudKey" placeholder="Public anon key" style="width:100%;padding:10px"><button data-cloud="config">Connect project</button></div><p id="cloudStatus" role="status">${cloudSession?'Player account connected.':c?'Ready to sign in.':'Local mode active.'}</p>`);if(c){document.getElementById('cloudUrl').value=c.url;document.getElementById('cloudKey').value=c.key;}}
+async function cloudRequest(path,method='GET',body,auth=false,extra={}){
+ const c=cloudConfig(),identity=auth?genesisIdentity():null;
+ if(auth){
+  await refreshPlayerSession();
+  if(!identity||identity!==genesisIdentity())throw Error('Player account changed.');
+ }
+ const headers={'apikey':c.key,'Content-Type':'application/json',...extra};
+ if(auth)headers.Authorization='Bearer '+cloudSession.access_token;
+ const r=await fetch(c.url+path,{method,headers,signal:AbortSignal.timeout(12000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const raw=await r.text();
+ if(auth&&identity!==genesisIdentity())throw Error('Player account changed.');
+ let data;try{data=JSON.parse(raw)}catch{data=null}
+ if(!r.ok){const err=Error(data?.msg||data?.message||data?.error_description||'Request failed: '+r.status);err.code=data?.error_code||data?.code;throw err;}
+ return data;
 }
+// A saved revision is advanced only after its write is confirmed.
 let autoBackupBusy=false,autoBackupStatus='Sign in to enable cloud backup';
-const backupOwnerKey=key+'_cloud_owner',backupRevisionKey=key+'_cloud_revision';
+let backupTimer=null,backupRetryDelay=1000,backupDirty=false;
+const backupOwnerKey=key+'_cloud_owner',backupRevisionKey=key+'_cloud_revision',backupPendingKey=key+'_cloud_pending';
 function backupIdentity(user){return cloudConfig().url+'|'+user;}
 function backupMeta(k){try{return localStorage.getItem(k);}catch{return null;}}
-async function autoCloudBackup(){
- if(autoBackupBusy||saveBlocked||!storage||!cloudSession||cloudBusy)return;
- const user=cloudSession.user.id,identity=backupIdentity(user);
+function readPendingBackup(){
+ try{return JSON.parse(backupMeta(backupPendingKey));}catch{return null;}
+}
+function setBackupStatus(message){
+ autoBackupStatus=message;
+ const status=$('backupStatus');
+ if(status)status.textContent=message;
+}
+function scheduleBackup(delay){
+ clearTimeout(backupTimer);
+ backupTimer=setTimeout(()=>{backupTimer=null;autoCloudBackup();},delay);
+}
+function queueImmediateBackup(){
+ if(!cloudSession||saveBlocked||!storage)return;
+ backupDirty=true;
+ if(!autoBackupBusy&&!autoBackupStatus.startsWith('Paused')){
+  setBackupStatus('Saved on this device · Cloud backup pending');
+  if(backupTimer===null)scheduleBackup(150);
+ }
+}
+async function autoCloudBackup({manual=false}={}){
+ if(autoBackupBusy||saveBlocked||!storage||!cloudSession||(!manual&&(cloudBusy||autoBackupStatus.startsWith('Paused'))))return;
+ const identity=genesisIdentity(),user=cloudSession.user.id,owner=backupMeta(backupOwnerKey);
+ const current=()=>identity===genesisIdentity()&&!saveBlocked;
+ if(owner&&owner!==identity){
+  setBackupStatus('Paused: local save belongs to another account');
+  return;
+ }
+ if(!navigator.onLine){
+  setBackupStatus('Saved on this device · Cloud backup pending offline');
+  return;
+ }
  autoBackupBusy=true;
  try{
-  const owner=backupMeta(backupOwnerKey);
-  if(owner&&owner!==identity){autoBackupStatus='Paused: local save belongs to another account';return;}
-  const rows=await cloudRequest('/rest/v1/civilization_saves?select=updated_at&user_id=eq.'+encodeURIComponent(user),'GET',undefined,true);
-  if(cloudSession?.user?.id!==user||backupIdentity(user)!==identity||saveBlocked||!storage)return;
-  const remote=rows?.[0]?.updated_at||null,known=backupMeta(backupRevisionKey);
-  if(remote&&(!owner||known!==remote)){autoBackupStatus='Paused: existing cloud backup needs review';return;}
-  const raw=JSON.stringify(s);parseCivilizationSave(raw);
-  if(immediateBackupIdentity===identity)immediateBackupDirty=false;
-  const snapshot=JSON.parse(raw),stamp=new Date().toISOString(),filter='?user_id=eq.'+encodeURIComponent(user)+'&updated_at=eq.'+encodeURIComponent(remote||'');
-  if(!owner)localStorage.setItem(backupOwnerKey,identity);
-  if(remote){
-   const updated=await cloudRequest('/rest/v1/civilization_saves'+filter,'PATCH',{state:snapshot,updated_at:stamp},true,{Prefer:'return=representation'});
-   if(!updated?.length){autoBackupStatus='Paused: cloud backup changed elsewhere';return;}
-   if(cloudSession?.user?.id===user&&backupIdentity(user)===identity)localStorage.setItem(backupRevisionKey,updated[0].updated_at);
-  }else{
-   const inserted=await cloudRequest('/rest/v1/civilization_saves','POST',{user_id:user,state:snapshot,updated_at:stamp},true,{Prefer:'return=representation'});
-   if(!inserted?.length)throw Error('Backup not confirmed');
-   if(cloudSession?.user?.id===user&&backupIdentity(user)===identity)localStorage.setItem(backupRevisionKey,inserted[0].updated_at);
+  const endpoint='/rest/v1/civilization_saves';
+  const rowFilter='?user_id=eq.'+encodeURIComponent(user);
+  const revisionFields='select=updated_at,operation:state->>_backupOperation';
+  const getRevision=async()=> (await cloudRequest(endpoint+rowFilter+'&'+revisionFields,'GET',undefined,true))?.[0];
+  let pending=readPendingBackup();
+  if(pending?.identity!==identity)pending=null;
+  if(manual){
+   const remote=await getRevision();
+   if(!current())return;
+   pending=null;
+   if(remote)localStorage.setItem(backupRevisionKey,remote.updated_at);
+   else localStorage.removeItem(backupRevisionKey);
   }
-  autoBackupStatus='Cloud backup saved '+new Date().toLocaleTimeString();
- }catch(err){autoBackupStatus='Cloud backup pending: '+(err.message||'Retry on next connection');}
- finally{autoBackupBusy=false;if(immediateBackupDirty&&immediateBackupIdentity===identity&&cloudSession?.user?.id===user&&!autoBackupStatus.startsWith('Paused')&&!autoBackupStatus.startsWith('Cloud backup pending'))queueImmediateBackup();}
+  if(!pending){
+   const known=backupMeta(backupRevisionKey);
+   const state=parseCivilizationSave(backupMeta(key));
+   const id=crypto.randomUUID();
+   const expected=manual||owner===identity?known:null;
+   const stamp=new Date(Math.max(Date.now(),(Date.parse(expected)||0)+1)).toISOString();
+   pending={identity,id,expected,stamp,state:{...state,_backupOperation:id}};
+   localStorage.setItem(backupOwnerKey,identity);
+   localStorage.setItem(backupPendingKey,JSON.stringify(pending));
+   backupDirty=false;
+  }
+  const revision=pending.expected;
+  const filter=revision?rowFilter+'&updated_at=eq.'+encodeURIComponent(revision):'?on_conflict=user_id';
+  const payload={state:pending.state,updated_at:pending.stamp,...(revision?{}:{user_id:user})};
+  setBackupStatus('Saved on this device · Syncing to cloud');
+  const rows=await cloudRequest(endpoint+filter+'&select=updated_at',revision?'PATCH':'POST',payload,true,
+   {Prefer:revision?'return=representation':'resolution=ignore-duplicates,return=representation'});
+  if(!current())return;
+  let confirmed=rows?.[0];
+  if(!confirmed){
+   const remote=await getRevision();
+   if(!current())return;
+   if(remote?.operation!==pending.id){
+    setBackupStatus('Paused: another backup needs review');
+    return;
+   }
+   confirmed=remote;
+  }
+  if(readPendingBackup()?.id===pending.id){
+   localStorage.setItem(backupRevisionKey,confirmed.updated_at);
+   localStorage.removeItem(backupPendingKey);
+  }
+  backupRetryDelay=1000;
+  setBackupStatus(backupDirty?'Saved on this device · Cloud backup pending':'Cloud backup saved');
+  return true;
+ }catch(err){
+  if(current())setBackupStatus('Saved on this device · Cloud backup will retry');
+ }finally{
+  autoBackupBusy=false;
+  if(current()){
+   if(autoBackupStatus.endsWith('will retry')){
+    scheduleBackup(backupRetryDelay);
+    backupRetryDelay=Math.min(backupRetryDelay*2,15000);
+   }else if(backupDirty&&!autoBackupStatus.startsWith('Paused'))scheduleBackup(150);
+  }else if(cloudSession)queueImmediateBackup();
+ }
 }
 let cloudBusy=false;
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-cloud]');if(!b||cloudBusy)return;cloudBusy=true;b.disabled=true;try{const a=b.dataset.cloud;if(a==='deletion'){if(!confirm('Request permanent deletion of your Genesis cloud account and its game data? Your offline save stays on this device.'))return;await cloudRequest('/rest/v1/rpc/afterlight_request_account_deletion','POST',{},true);cloudStatus('Deletion request received. Your account is pending review.');}else if(a==='config'){const url=document.getElementById('cloudUrl').value.trim().replace(/\/$/,'');const k=document.getElementById('cloudKey').value.trim();if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)||!k||k.startsWith('sb_secret_'))throw Error('Enter a valid Supabase URL and public key.');if(k.split('.').length===3){let payload=JSON.parse(atob(k.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));if(payload.role!=='anon')throw Error('Only the public anon key is allowed.');}else if(!k.startsWith('sb_publishable_'))throw Error('Use the public anon or publishable key.');localStorage.setItem('afterlight_cloud_config',JSON.stringify({url,key:k}));setPlayerSession(null);cloudStatus('Project saved. Sign in next.');}else if(['login','signup','resend'].includes(a)){
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-cloud]');if(!b||cloudBusy)return;cloudBusy=true;b.disabled=true;try{const a=b.dataset.cloud;if(a==='deletion'){if(!confirm('Request permanent deletion of your Genesis cloud account and its game data? Your offline save stays on this device.'))return;await cloudRequest('/rest/v1/rpc/afterlight_request_account_deletion','POST',{},true);cloudStatus('Deletion request received. Your account is pending review.');}else if(a==='config'){const url=document.getElementById('cloudUrl').value.trim().replace(/\/$/,'');const k=document.getElementById('cloudKey').value.trim();if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)||!k||k.startsWith('sb_secret_'))throw Error('Enter a valid Supabase URL and public key.');if(k.split('.').length===3){let payload=JSON.parse(atob(k.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));if(payload.role!=='anon')throw Error('Only the public anon key is allowed.');}else if(!k.startsWith('sb_publishable_'))throw Error('Use the public anon or publishable key.');localStorage.setItem('afterlight_cloud_config',JSON.stringify({url,key:k}));setPlayerSession(null);cloudPanel();cloudStatus('Project saved. Sign in next.');}else if(['login','signup','resend'].includes(a)){
  const emailInput=document.getElementById('cloudEmail');
  const email=emailInput.value.trim(),password=document.getElementById('cloudPass').value;
  if(!email||!emailInput.checkValidity())throw Error('Enter a valid email address.');
@@ -2961,7 +3077,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-clou
   document.getElementById('cloudPass').value='';
   cloudStatus('Check your email to confirm. If the link opens localhost, return to Genesis and sign in here.');
  }else throw Error('Sign-in could not be completed. Please try again.');
-}else if(a==='logout'){setPlayerSession(null);cloudPanel();cloudStatus('Signed out on this device.');}else if(a==='save'){if(!cloudSession)throw Error('Sign in first.');if(!confirm('Replace any existing cloud backup with your current civilization?'))return;tick();const user=cloudSession.user.id,identity=backupIdentity(user);if(autoBackupBusy)throw Error('Automatic backup in progress. Try again.');const rows=await cloudRequest('/rest/v1/civilization_saves?on_conflict=user_id','POST',{user_id:user,state:s,updated_at:new Date().toISOString()},true,{'Prefer':'resolution=merge-duplicates,return=representation'});if(rows?.[0]&&cloudSession?.user?.id===user&&backupIdentity(user)===identity){localStorage.setItem(backupOwnerKey,identity);localStorage.setItem(backupRevisionKey,rows[0].updated_at);}cloudStatus('Backup uploaded successfully.');}else if(a==='load'){if(!cloudSession)throw Error('Sign in first.');if(autoBackupBusy)throw Error('Automatic backup in progress. Try again.');const user=cloudSession.user.id,identity=backupIdentity(user);const rows=await cloudRequest('/rest/v1/civilization_saves?select=state,updated_at&user_id=eq.'+encodeURIComponent(user),'GET',undefined,true);if(!cloudSession||backupIdentity(cloudSession.user.id)!==identity)throw Error('Player account changed.');const snapshot=rows?.[0]?.state;if(!snapshot?.l||!snapshot?.res||!Array.isArray(snapshot.commanders)||!rows[0].updated_at)throw Error('No compatible backup found.');restoreCivilization(JSON.stringify(snapshot),'Restore cloud backup from '+rows[0].updated_at+'? Your current local save will be replaced.',{identity,revision:rows[0].updated_at});}else if(a==='export'){tick();const blob=new Blob([JSON.stringify(s,null,2)],{type:'application/json'});const u=URL.createObjectURL(blob);const link=document.createElement('a');link.href=u;link.download='afterlight-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(u),1000);cloudStatus('Local backup export started.');}}catch(err){cloudStatus(err.code==='email_not_confirmed'?'Confirm your email first, or tap Resend confirmation.':err.message||'Request failed.');}finally{cloudBusy=false;b.disabled=false;}});
+}else if(a==='logout'){setPlayerSession(null);cloudPanel();cloudStatus('Signed out on this device.');}else if(a==='save'){if(!cloudSession)throw Error('Sign in first.');if(!confirm('Replace your existing cloud backup with the civilization on this device?'))return;if(autoBackupBusy)throw Error('Automatic backup in progress. Try again.');tick();save();if(await autoCloudBackup({manual:true}))cloudStatus('Backup uploaded successfully.');}else if(a==='load'){if(!cloudSession)throw Error('Sign in first.');if(autoBackupBusy)throw Error('Automatic backup in progress. Try again.');const user=cloudSession.user.id,identity=backupIdentity(user);const rows=await cloudRequest('/rest/v1/civilization_saves?select=state,updated_at&user_id=eq.'+encodeURIComponent(user),'GET',undefined,true);if(!cloudSession||backupIdentity(cloudSession.user.id)!==identity)throw Error('Player account changed.');const snapshot=rows?.[0]?.state;if(snapshot)delete snapshot._backupOperation;if(!snapshot?.l||!snapshot?.res||!Array.isArray(snapshot.commanders)||!rows[0].updated_at)throw Error('No compatible backup found.');restoreCivilization(JSON.stringify(snapshot),'Restore cloud backup from '+rows[0].updated_at+'? Your current local save will be replaced.',{identity,revision:rows[0].updated_at});}else if(a==='export'){tick();const blob=new Blob([JSON.stringify(s,null,2)],{type:'application/json'});const u=URL.createObjectURL(blob);const link=document.createElement('a');link.href=u;link.download='afterlight-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(u),1000);cloudStatus('Local backup export started.');}}catch(err){cloudStatus(err.code==='email_not_confirmed'?'Confirm your email first, or tap Resend confirmation.':err.message||'Request failed.');}finally{cloudBusy=false;b.disabled=false;}});
 
  document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-act]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
  $('modal').addEventListener('click',e=>{ if(e.target.id==='modal') closeSheet(); });
@@ -2972,10 +3088,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-clou
  if(saveBlocked)recoverySheet();else if(confirmationNotice){cloudPanel();cloudStatus(confirmationNotice);}else if(new URLSearchParams(location.search).get('account')==='deletion')cloudPanel();else if(!s.prologueSeen&&!s.flags?.knock&&s.chapter===0)openingStory();
  $('bootBanner')?.remove();
  setInterval(()=>{if(!document.hidden)render();},1000);
- setInterval(()=>{if(!document.hidden)autoCloudBackup();},15000);
- setTimeout(autoCloudBackup,5000);
+ setInterval(()=>{if(!document.hidden&&!autoBackupStatus.startsWith('Paused')&&backupTimer===null)autoCloudBackup();},15000);
+ if(readPendingBackup()?.identity===genesisIdentity())backupDirty=true;
+ setTimeout(()=>autoCloudBackup(),1000);
  setTimeout(refreshGenesisCommand,3000);
- window.addEventListener('online',autoCloudBackup);
+ window.addEventListener('online',()=>{clearTimeout(backupTimer);backupTimer=null;backupRetryDelay=1000;if(!autoBackupStatus.startsWith('Paused'))autoCloudBackup();});
  document.addEventListener('visibilitychange',()=>{if(document.hidden){save();autoCloudBackup();}else{render();retryGenesisPlacement();autoCloudBackup();refreshGenesisCommand();refreshAllianceLive(true);pollRegionCities();$('genesisAtlas')?.refreshCities?.();}});
  window.addEventListener('pagehide',()=>{save();autoCloudBackup();});
 </script>
