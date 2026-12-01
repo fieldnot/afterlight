@@ -1096,7 +1096,7 @@ function safeName(v){return String(v).replace(/[^\p{L}\p{N} ._'-]/gu,'').trim().
    const resources=[['Food','🌾','food'],['Water','💧','water'],['Energy','⚡','energy'],['Alloy','⚙️','alloy'],['Diamonds','◆','diamond']];
    const resourceHost=$('resources');if(!resourceHost.querySelector('[data-resource]'))resourceHost.innerHTML=resources.map(([n,ic,k])=>`<div class="res"><span>${ic} ${n}</span><b data-resource="${k}"></b></div>`).join('');for(const [n,ic,k] of resources){const el=resourceHost.querySelector('[data-resource="'+k+'"]');const v=fmt(s.res[k]);if(el.textContent!==v)el.textContent=v;}
    const ch=nextChapter();
-   stableHTML($('chapterBox'),`<div class="small">CHAPTER ${s.chapter+1} / ${chapters.length}</div><h3>${ch.name}</h3><div>${ch.text}</div><div class="row" style="margin-top:10px"><span class="pill">Reward: ${Object.entries(ch.reward).map(([k,v])=>`${v} ${k}`).join(', ')}</span><button data-act="chapter" ${!ch.done(s)?'disabled':''}>Claim Chapter Reward</button></div>` : `<h3>Campaign complete</h3><div>Your bunker is now in open-ended empire mode. Keep expanding.</div>`);
+   stableHTML($('chapterBox'),ch ? `<div class="small">CHAPTER ${s.chapter+1} / ${chapters.length}</div><h3>${ch.name}</h3><div>${ch.text}</div><div class="row" style="margin-top:10px"><span class="pill">Reward: ${Object.entries(ch.reward).map(([k,v])=>`${v} ${k}`).join(', ')}</span><button data-act="chapter" ${!ch.done(s)?'disabled':''}>Claim Chapter Reward</button></div>` : `<h3>Campaign complete</h3><div>Your bunker is now in open-ended empire mode. Keep expanding.</div>`);
    let alerts=[];
    if(s.gather) alerts.push('Gathering convoy · '+timeLeft(s.gather.end));
    if(s.training) alerts.push(`Training · ${timeLeft(s.training.end)}`);
@@ -2044,7 +2044,9 @@ function atlasLandscape(){
  const tile=document.createElement('canvas');
  tile.width=tile.height=1024;
  const g=tile.getContext('2d');
- g.fillStyle='#606346';g.fillRect(0,0,1024,1024);
+ const ground=g.createLinearGradient(0,0,1024,1024);
+ ground.addColorStop(0,'#536348');ground.addColorStop(.43,'#727556');ground.addColorStop(.72,'#64634a');ground.addColorStop(1,'#454f3d');
+ g.fillStyle=ground;g.fillRect(0,0,1024,1024);
  let seed=731;
  function random(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296;}
  const colors=['#565f43','#677050','#686346','#535b40','#746b4e'];
@@ -2057,8 +2059,10 @@ function atlasLandscape(){
    const a=x+Math.cos(angle)*reach,b=y+Math.sin(angle)*reach*.72;
    if(j)g.lineTo(a,b);else g.moveTo(a,b);
   }
-  g.closePath();g.fill();
+  g.closePath();g.globalAlpha=.36;g.fill();g.globalAlpha=1;
  }
+ // Fine-grained ground detail is baked once, not regenerated while panning.
+ for(let i=0;i<18000;i++){const x=random()*1024,y=random()*1024;g.fillStyle=i%3===0?'#c3b99420':'#172b1a19';g.fillRect(x,y,.5+random()*2,.5+random()*1.5);}
  for(let i=0;i<160;i++){
   const x=random()*1024,y=random()*1024;g.fillStyle='#404f38';
   for(let j=0;j<22;j++){
@@ -2241,7 +2245,7 @@ function mountGenesisAtlas(){
  function buildingSprite(kind,color){const key=kind+'|'+color;if(buildingSprites.has(key))return buildingSprites.get(key);const art=document.createElement('canvas');art.width=120;art.height=104;const g=art.getContext('2d');g.setTransform(2,0,0,2,56,64);for(const f of settlementModel(kind)){g.fillStyle=f.fill==='accent'?color:f.fill;g.fill(f.path);}if(buildingSprites.size>=32)buildingSprites.delete(buildingSprites.keys().next().value);buildingSprites.set(key,art);return art;}
  function pin(x,y,symbol,color,label,building){
   const size=clamp(.60+atlasCamera.z*.025,.60,1.28);
-  if(building&&atlasCamera.z>=6){const img=premiumArt[building==='depot'?'depot':building==='camp'?'barracks':'hq'];if(img?.complete&&img.naturalWidth&&atlasCamera.z>=12){const side=56*size;ctx.drawImage(img,x-side/2,y-side*.86,side,side);ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y+side*.16,3,0,Math.PI*2);ctx.fill();}else{const art=buildingSprite(building,color);ctx.drawImage(art,x-28*size,y-32*size,60*size,52*size);}}else{
+  if(building&&atlasCamera.z>=6){const img=premiumArt[building==='depot'?'depot':building==='camp'?'barracks':'hq'];if(img?.complete&&img.naturalWidth&&atlasCamera.z>=12){const side=56*size;ctx.fillStyle='#14271d66';ctx.beginPath();ctx.ellipse(x+side*.12,y+side*.08,side*.43,side*.16,0,0,Math.PI*2);ctx.fill();ctx.drawImage(img,x-side/2,y-side*.86,side,side);ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y+side*.16,3,0,Math.PI*2);ctx.fill();}else{const art=buildingSprite(building,color);ctx.drawImage(art,x-28*size,y-32*size,60*size,52*size);}}else{
   ctx.fillStyle='rgba(12,18,16,.45)';ctx.beginPath();ctx.ellipse(x,y+5,12,8,0,0,Math.PI*2);ctx.fill();
   ctx.fillStyle='#222820';ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,10,0,2*Math.PI);ctx.fill();ctx.stroke();
   ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillStyle=color;ctx.fillText(symbol,x,y+4);}
@@ -2291,7 +2295,23 @@ function mountGenesisAtlas(){
 
  const ix=clamp(atlasCamera.x-w/(2*scale),0,2048),iy=clamp(atlasCamera.y-h/(2*scale),0,2048);
  insetBox.style.cssText='left:'+ix/20.48+'%;top:'+iy/20.48+'%;width:'+(clamp(atlasCamera.x+w/(2*scale),0,2048)-ix)/20.48+'%;height:'+(clamp(atlasCamera.y+h/(2*scale),0,2048)-iy)/20.48+'%';
- if(atlasCamera.z>=20){const step=atlasCamera.z>=40?4:8;ctx.save();for(let gy=Math.ceil(sy/step)*step;gy<=ey;gy+=step)for(let gx=Math.ceil(sx/step)*step;gx<=ex;gx+=step){const v=terrainNoise(gx,gy);if(v<.55||Math.abs(gy-(1024+Math.sin(gx*.031)*7+Math.cos(gx*.008)*12))<5)continue;const x=px(gx),y=py(gy),h=clamp(scale*(2+v*2),3,13);ctx.fillStyle='#263a2b66';ctx.beginPath();ctx.ellipse(x+h*.35,y,h*.65,h*.24,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#304c37';ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x+h*.46,y);ctx.lineTo(x-h*.46,y);ctx.fill();ctx.fillStyle='#82966c';ctx.beginPath();ctx.moveTo(x,y-h);ctx.lineTo(x,y-h*.2);ctx.lineTo(x-h*.46,y);ctx.fill();}ctx.restore();}
+ if(atlasCamera.z>=20){
+ const step=atlasCamera.z>=40?4:8;
+ // Cache shaded tree sprites so camera motion does not rebuild individual paths.
+ if(!host._treeSprites){host._treeSprites=Array.from({length:4},(_,i)=>{
+ const art=document.createElement('canvas');art.width=48;art.height=56;const g=art.getContext('2d');
+ g.fillStyle='#15271b55';g.beginPath();g.ellipse(29,46,17,6,0,0,Math.PI*2);g.fill();
+ g.fillStyle='#67543a';g.fillRect(22,35,4,12);
+ for(let k=0;k<3;k++){const y=5+k*9,r=10+k*4;const shade=g.createLinearGradient(24-r,y,24+r,y);shade.addColorStop(0,['#83966b','#718a58','#87916a','#66845c'][i]);shade.addColorStop(.55,'#405c39');shade.addColorStop(1,'#233b29');g.fillStyle=shade;g.beginPath();g.moveTo(24,y);g.lineTo(24+r,y+22);g.quadraticCurveTo(24,y+27,24-r,y+22);g.closePath();g.fill();}
+ return art;});}
+ ctx.save();
+ for(let gy=Math.ceil(sy/step)*step;gy<=ey;gy+=step)for(let gx=Math.ceil(sx/step)*step;gx<=ex;gx+=step){
+ const v=terrainNoise(gx,gy);if(v<.55||Math.abs(gy-(1024+Math.sin(gx*.031)*7+Math.cos(gx*.008)*12))<5)continue;
+ const x=px(gx),y=py(gy),height=clamp(scale*(3+v*3),5,20);
+ ctx.drawImage(host._treeSprites[Math.min(3,Math.floor(v*4))],x-height*.55,y-height*.82,height*1.1,height*1.25);
+ }
+ ctx.restore();
+ }
  drawClaims(px,py);paintTraffic();labelBoxes=[];scoutCities();streamSites();refreshNpcIntel();
  npcPins=[];
  if(npcIntel.identity===genesisIdentity()&&npcIntel.identity){
