@@ -232,7 +232,42 @@ body:has(#sharedWorld) main{padding-bottom:calc(210px + env(safe-area-inset-bott
 </style><style>
 .fieldInset{position:absolute;top:8px;left:8px;width:64px;height:64px;padding:0;overflow:hidden;background-color:#42583d;background-size:cover;border:1px solid #d2b47d;border-radius:4px;opacity:.94}
 .fieldInset i{position:absolute;display:block;border:1px solid #fff2bc;background:#f7cf7428;pointer-events:none;min-width:3px;min-height:3px}
-.atlasTools [aria-pressed="true"]{border-color:#eed299;color:#ffe5ab}
+.atlasTools [aria-pressed="true"],.atlasFilters [aria-pressed="true"]{border-color:#eed299;color:#ffe5ab}
+.atlasToolbar{padding:4px 8px 0}
+#sharedWorld[data-layer="global"]>.world3tools{display:none}
+#sharedWorld[data-layer="global"]>.head{padding:6px 8px}
+@media(max-width:600px){
+ body.worldmode .top{padding-bottom:5px}
+ body.worldmode .top .brand h1,body.worldmode .top .brand small,body.worldmode .top .brand .mini,body.worldmode .top .chips{display:none}
+ body.worldmode .top .brandrow{gap:4px;padding-top:4px}
+ body.worldmode .top .center{display:flex;align-items:center;justify-content:flex-end;gap:3px;flex-wrap:wrap}
+ body.worldmode .top .center .big{font-size:15px}
+ body.worldmode .top .center button,body.worldmode .top .profileBadge{min-height:36px;margin-top:0!important}
+ body.worldmode .top .resbar{margin-top:4px;gap:4px}
+ body.worldmode .top .res{padding:4px 2px}
+ body.worldmode .top .res span{font-size:10px}
+ body.worldmode .top .res b{font-size:13px}
+ .atlasToolbar,.atlasFilters{scroll-margin-top:calc(112px + env(safe-area-inset-top))}
+}
+
+.atlasPrimary,.atlasFilters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.atlasPrimary button,.atlasFilters button{min-width:0;min-height:44px;padding:5px 2px;font-size:clamp(.68rem,2.9vw,.84rem)}
+.atlasPrimary{grid-template-columns:38px 38px repeat(3,minmax(0,1fr))}
+.atlasFilters{padding:4px 8px;background:#172421}
+.atlasFilters button[aria-pressed="true"]{background:#394037}
+.atlasUtilities summary,.atlasTargets summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;padding:0 4px;color:#d6e2ce;font-size:.86rem}
+.atlasUtilities summary::after,.atlasTargets summary::after{content:'⌄';font-size:1.08rem}
+.atlasUtilities[open] summary::after,.atlasTargets[open] summary::after{content:'⌃'}
+.atlasUtilities .atlasTools{padding:0 0 6px}
+.atlasUtilities .atlasTools button{flex:1 1 28%;font-size:.82rem}
+.atlasTargets{margin:3px 8px 6px;border-block:1px solid #526256}
+.atlasTargets summary span{margin-left:auto;color:#f2d697}
+.atlasTargets [data-atlas-targets]{display:grid;gap:4px;padding:0 4px 6px}
+.atlasTargets [data-atlas-pick]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;min-height:44px;text-align:left}
+.atlasTargets [data-atlas-pick] strong{overflow-wrap:anywhere}
+.atlasTargets [data-atlas-pick] small{color:#c6d4bd;text-align:right}
+.atlasTargets [data-atlas-pick] small span{display:block;color:#dcc99e}
+@media(max-width:360px){.atlasPrimary{grid-template-columns:32px 32px repeat(3,minmax(0,1fr))}}
 </style><style>
 .replaySmokePuff{transform-box:fill-box;transform-origin:center;animation:afterlightSmoke 2.4s ease-out both}
 .replayBlast{transform-box:fill-box;transform-origin:center;animation:afterlightBlast .85s ease-out both}
@@ -1984,7 +2019,15 @@ document.addEventListener('toggle',e=>{
 },true);
 function genesisLayerControls(){return '<div class="genesisLayers" role="group" aria-label="World zoom layer">'+[['close','Close'],['region','Regional'],['global','Global']].map(([id,n])=>'<button data-genesislayer="'+id+'" aria-pressed="'+(genesisLayer===id)+'">'+n+'</button>').join('')+'</div><div class="genesisFinder"><label for="genesisTarget">Find nearby targets · closest first</label><select id="genesisTarget"><option value="all">All targets</option><option value="mine">Resource mines</option><option value="infected">Infected nests</option><option value="patrol">Roaming patrols</option><option value="ruins">Ruins</option><option value="outpost">Outposts</option></select><div id="genesisResults"></div></div>';}
 function updateGenesisFinder(){const select=document.getElementById('genesisTarget'),host=document.getElementById('genesisResults');if(!select||!host)return;select.value=genesisSearch;const e=allianceEscape,targets=[...shared.sites.map(t=>({...t,id:'site:'+t.id}))].filter(t=>genesisSearch==='all'||t.kind===genesisSearch).sort((a,b)=>Math.hypot(a.x-shared.x,a.y-shared.y)-Math.hypot(b.x-shared.x,b.y-shared.y));host.innerHTML=targets.slice(0,12).map(t=>'<button data-shared="inspect:'+e(t.id)+'">'+e(t.name)+' · '+t.x+','+t.y+' · '+Math.round(Math.hypot(t.x-shared.x,t.y-shared.y))+' tiles'+(t.required_troops?' · '+t.required_troops+' troops':'')+(t.kind==='mine'&&Number(t.reward)>0?' · '+Number(t.reward)+' supplies':'')+'</button>').join('')||'<small>No matching targets in this loaded region. Explore another region.</small>';}
-let showAtlasClaims=false;
+let showAtlasClaims=false,atlasFilter='all',atlasToolsOpen=false,atlasTargetsOpen=false;
+const atlasFilters=[['all','All'],['cities','Cities'],['resources','Resources'],['threats','Threats'],['landmarks','Places']];
+const atlasSites={
+ mine:{category:'resources',label:'Supply mine',symbol:'◆',color:'#a4e5be'},
+ infected:{category:'threats',label:'Infected nest',symbol:'☣',color:'#ff9182'},
+ outpost:{category:'threats',label:'Outpost',symbol:'⚑',color:'#ffc082'},
+ patrol:{category:'threats',label:'Patrol',symbol:'⚔',color:'#ff9182'},
+ ruins:{category:'landmarks',label:'Ruins',symbol:'▥',color:'#e1c994'},
+};
 let atlasCamera={x:1024,y:1024,z:1},atlasCities=[],atlasNote='';
 // Roofs, lit walls and shaded walls share one silhouette in both map renderers.
 function settlementFaces(kind){
@@ -2166,10 +2209,46 @@ function genesisZone(x,y){
 function mountGenesisAtlas(){
  const host=$('genesisAtlas');if(!host||genesisLayer!=='global')return;
  if(host.dataset.ready)return;host.dataset.ready='1';
- host.innerHTML='<div data-atlas-account style="padding:0 8px 8px"></div><div class="row atlasTools" style="padding:6px"><button data-atlas="out" aria-label="Zoom out">−</button><button data-atlas="in" aria-label="Zoom in">+</button><button data-atlas="fit">Entire world</button><button data-atlas="home">My base</button><button data-maprally="dock" title="Alliance rally assembly markers are illustrative, not actual troop locations">Rallies</button><button data-atlas="night" aria-pressed="false">Night</button><button data-atlas="claims" aria-pressed="false">Territory</button><button data-atlas="directory">Landmarks</button><button data-atlas="npcwars">Faction wars</button><button data-atlas="coords">Coordinates</button><button data-atlas="region">Enter region</button></div><div class="atlasStage"><canvas aria-label="Scrollable Genesis world map" style="display:block;width:100%;height:clamp(300px,57dvh,620px);touch-action:none;background:#344b3a"></canvas><canvas class="atlasTraffic" aria-hidden="true"></canvas><button class="fieldInset" aria-label="Travel using the world minimap"><i></i></button><div class="fieldRail"><button data-field-order="radar">Radar</button><button data-field-order="gifts" id="fieldGiftCount">Rewards</button><button data-field-order="allianceHub">Alliance</button></div></div><p class="small" style="padding:6px" data-atlas-status></p>';
+ host.innerHTML=`<div data-atlas-account style="padding:0 8px 6px"></div>
+  <div class="atlasToolbar">
+   <div class="atlasPrimary" role="group" aria-label="Map navigation">
+    <button data-atlas="out" aria-label="Zoom out">−</button>
+    <button data-atlas="in" aria-label="Zoom in">+</button>
+    <button data-atlas="fit">Fit map</button>
+    <button data-atlas="home">My base</button>
+    <button data-atlas="region">Enter region</button>
+   </div>
+   <details class="atlasUtilities" ${atlasToolsOpen?'open':''}><summary>Map tools</summary><div class="row atlasTools">
+    <button data-atlas="coords">Coordinates</button><button data-atlas="directory">Landmarks</button>
+    <button data-atlas="claims" aria-pressed="false">Territory</button><button data-atlas="night" aria-pressed="false">Night</button>
+    <button data-maprally="dock">Rallies</button><button data-atlas="npcwars">Faction wars</button>
+   </div></details>
+  </div>
+  <div class="atlasFilters" role="group" aria-label="Map filters">${atlasFilters.map(([id,label])=>`<button data-atlas-filter="${id}" aria-pressed="${atlasFilter===id}">${label}</button>`).join('')}</div>
+  <div class="atlasStage">
+   <canvas aria-label="Scrollable Genesis world map" style="display:block;width:100%;height:clamp(300px,57dvh,620px);touch-action:none;background:#344b3a"></canvas>
+   <canvas class="atlasTraffic" aria-hidden="true"></canvas><button class="fieldInset" aria-label="Travel using the world minimap"><i></i></button>
+   <div class="fieldRail"><button data-field-order="radar">Radar</button><button data-field-order="gifts" id="fieldGiftCount">Rewards</button><button data-field-order="allianceHub">Alliance</button></div>
+  </div>
+  <p class="small" style="padding:6px" data-atlas-status></p>
+  <details class="atlasTargets" ${atlasTargetsOpen?'open':''}><summary>Visible targets <span data-atlas-count></span></summary><div data-atlas-targets></div></details>`;
  const c=host.querySelector('canvas'),ctx=c.getContext('2d'),status=host.querySelector('[data-atlas-status]');if(!ctx)return;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
- let scale=1,w=1,h=1,drawn=[],placePins=[],sitePins=[],frame=0;
+ let scale=1,w=1,h=1,drawn=[],placePins=[],sitePins=[],frame=0,nearbyTargets=[];
+ const atlasTools=host.querySelector('.atlasUtilities'),targetDrawer=host.querySelector('.atlasTargets');
+ const targetCount=host.querySelector('[data-atlas-count]'),targetList=host.querySelector('[data-atlas-targets]');
+ const coarsePointer=matchMedia('(pointer: coarse)').matches;
+ const shows=category=>atlasFilter==='all'||atlasFilter===category;
+ atlasTools.addEventListener('toggle',()=>{if(host.isConnected)atlasToolsOpen=atlasTools.open;});
+ targetDrawer.addEventListener('toggle',()=>{if(host.isConnected){atlasTargetsOpen=targetDrawer.open;scheduleDraw();}});
+ const filterButtons=[...host.querySelectorAll('[data-atlas-filter]')];
+ filterButtons.forEach(button=>button.addEventListener('click',()=>{
+  stopGlide();
+  atlasFilter=button.dataset.atlasFilter;
+  filterButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+  if(atlasFilter==='resources'&&atlasCamera.z<24)atlasCamera.z=24;
+  scheduleDraw();
+ }));
  const traffic=host.querySelector('.atlasTraffic'),ink=traffic.getContext('2d');
  let trafficTimer=0;
  let rallyOverlay={identity:null,rows:[],at:0},rallyOverlayBusy=false;
@@ -2230,7 +2309,7 @@ function mountGenesisAtlas(){
    const x=x0+dx*phase.position,y=y0+dy*phase.position;
    if(atlasCamera.z>=12){ink.save();ink.translate(x,y);if(phase.name==='Loading'){const pulse=s.lowMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches?1:.65+.35*Math.sin(now/220);ink.strokeStyle='rgba(220,199,122,'+pulse+')';ink.lineWidth=2;ink.beginPath();ink.arc(0,0,19,0,Math.PI*2);ink.stroke();ink.fillStyle='#e7d49b';ink.font='bold 10px system-ui';ink.textAlign='center';ink.fillText('Loading',0,-23);}else if(!s.lowMotion&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){ink.rotate(Math.atan2(dy,dx)+(phase.name==='Returning'?Math.PI:0));for(let i=0;i<3;i++){ink.fillStyle='rgba(173,151,107,'+(.18-i*.04)+')';ink.beginPath();ink.arc(-12-i*5-(now%350)/100,(i%2?1:-1)*3,3+i,0,Math.PI*2);ink.fill();}}ink.restore();}
    ink.save();ink.translate(x,y);ink.rotate(Math.atan2(dy,dx)+(phase.name==='Returning'?Math.PI:0));
-   const truck=premiumArt.truck;if(truck?.complete&&truck.naturalWidth&&atlasCamera.z>=12){ink.restore();ink.save();ink.translate(x,y);if(dx*(phase.name==='Returning'?-1:1)>0)ink.scale(-1,1);ink.drawImage(truck,-16,-16,32,32);ink.restore();moving=true;continue;}
+   const truck=premiumArt.truck;if(truck?.complete&&truck.naturalWidth&&atlasCamera.z>=12){ink.rotate(-Math.PI/2);ink.drawImage(truck,-18,-18,36,36);ink.restore();moving=true;continue;}
    ink.fillStyle='#172120';ink.fillRect(-8,-4,16,9);ink.fillStyle='#89936b';ink.fillRect(-8,-4,10,7);
    ink.fillStyle='#c7ba8c';ink.fillRect(3,-4,5,7);ink.fillStyle='#486d72';ink.fillRect(5,-3,2,5);
    ink.fillStyle='#ffe8aa';ink.fillRect(7,-3,2,1);ink.fillRect(7,2,2,1);ink.restore();
@@ -2267,11 +2346,11 @@ function mountGenesisAtlas(){
   if(moving)trafficTimer=setTimeout(()=>{refreshRallyOverlay();paintTraffic();},s.lowMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches?1000:33);
  }
  host.paintTraffic=paintTraffic;
- let scoutKey=null,scoutTimer,scoutGeneration=0,scoutUser=null,scoutPending=false;const scoutCache=new Map();
- let npcIntel={identity:null,factions:[],sectors:[],wars:[]},npcBusy=false,npcLast=0,npcPins=[];
+ let scoutKey=null,scoutTimer,scoutGeneration=0,scoutUser=null,scoutPending=false,scoutRetryAt=0;const scoutCache=new Map();
+ let npcIntel={identity:null,factions:[],cities:[],sectors:[],wars:[]},npcBusy=false,npcLast=0,npcPins=[];
  const factionColor={iron:'#ff796d',sentinel:'#a6b9ff',golden:'#f2cf65',nexus:'#c0a2ff'};
  const factionName=id=>npcIntel.factions.find(f=>f.id===id)?.name||id||'Unclaimed';
- async function refreshNpcIntel(){const identity=genesisIdentity();if(!identity||npcBusy||Date.now()-npcLast<5000)return;npcBusy=true;npcLast=Date.now();try{const [factions,sectors,wars]=await Promise.all([cloudRequest('/rest/v1/afterlight_npc_factions?select=id,name,x,y&world_id=eq.1','GET',undefined,true),cloudRequest('/rest/v1/afterlight_npc_sectors?select=id,name,x,y,faction_id,yield_amount&world_id=eq.1','GET',undefined,true),cloudRequest('/rest/v1/afterlight_npc_wars?select=id,sector_id,attacker,defender,deployed,launched_at,arrives_at,resolved_at,result,attacker_losses,defender_losses&order=launched_at.desc&limit=40','GET',undefined,true)]);if(identity!==genesisIdentity()||!host.isConnected)return;npcIntel={identity,factions:factions||[],sectors:sectors||[],wars:wars||[]};scheduleDraw();}catch{}finally{npcBusy=false;}}
+ async function refreshNpcIntel(){const identity=genesisIdentity();if(!identity||npcBusy||Date.now()-npcLast<5000)return;npcBusy=true;npcLast=Date.now();try{const [factions,sectors,wars]=await Promise.all([cloudRequest('/rest/v1/afterlight_npc_factions?select=id,name,personality,x,y,hq,troops,supplies,defense,research,last_action&world_id=eq.1','GET',undefined,true),cloudRequest('/rest/v1/afterlight_npc_sectors?select=id,name,x,y,faction_id,yield_amount&world_id=eq.1','GET',undefined,true),cloudRequest('/rest/v1/afterlight_npc_wars?select=id,sector_id,attacker,defender,deployed,launched_at,arrives_at,resolved_at,result,attacker_losses,defender_losses&order=launched_at.desc&limit=40','GET',undefined,true)]);if(identity!==genesisIdentity()||!host.isConnected)return;npcIntel={identity,factions:factions||[],cities:(factions||[]).map(n=>({...n,id:'npc:'+n.id,callsign:n.name,npc:true})),sectors:sectors||[],wars:wars||[]};scheduleDraw();}catch{}finally{npcBusy=false;}}
  function npcSectorSheet(s){openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+allianceEscape(s.name)+'</h2><p>NPC resource sector · '+allianceEscape(factionName(s.faction_id))+'</p><p>'+Number(s.yield_amount)+' supplies every 15 minutes · '+s.x+', '+s.y+'</p><p>Human conquest is not enabled yet.</p>');}
  host.querySelector('[data-atlas="npcwars"]').onclick=()=>{if(!cloudSession){cloudPanel();return;}const e=allianceEscape;const q=npcIntel.identity===genesisIdentity()?npcIntel:{sectors:[],wars:[]};openSheet('<button class="close" data-act="close">Close ✕</button><h2>Faction wars</h2><h3>Territory control</h3>'+q.sectors.map(s=>'<div class="card"><b>'+e(s.name)+'</b><p>'+e(factionName(s.faction_id))+' · '+Number(s.yield_amount)+' supplies / 15 min</p></div>').join('')+'<h3>Military intelligence</h3>'+(q.wars.map(w=>'<div class="card"><b>'+e(factionName(w.attacker))+' vs '+e(factionName(w.defender))+'</b><p>'+e(q.sectors.find(s=>s.id===w.sector_id)?.name||w.sector_id)+' · '+Number(w.deployed)+' troops</p><p>'+(w.resolved_at?e(w.result)+' · losses '+Number(w.attacker_losses)+' / '+Number(w.defender_losses):'Marching · ETA '+durationText(Math.max(0,Math.ceil((Date.parse(w.arrives_at)-Date.now())/1000))))+'</p></div>').join('')||'<p>No faction battles recorded yet.</p>'));};
  const inset=host.querySelector('.fieldInset'),insetBox=inset.firstElementChild;
@@ -2343,7 +2422,7 @@ function mountGenesisAtlas(){
    }catch{if(key===siteKey&&host.isConnected){siteNote='Nearby sites unavailable';scheduleDraw();siteTimer=setTimeout(()=>{if(key===siteKey&&host.isConnected&&!document.hidden){siteKey='';scheduleDraw();}},10000);}}
   },180);
  }
- let labelBoxes=[];const buildingSprites=new Map();const premiumArt={};for(const name of ['hq','depot','barracks','truck']){const image=new Image();premiumArt[name]=image;image.onload=scheduleDraw;image.src=name==='hq'?'data:image/webp;base64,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':'./assets/art/'+name+'.webp';}
+ let labelBoxes=[];const buildingSprites=new Map();const premiumArt={};for(const name of ['hq','depot','barracks','truck']){const image=new Image();premiumArt[name]=image;image.onload=scheduleDraw;image.src=name==='hq'?'data:image/webp;base64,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':'./genesis-art/atlas-'+name+'.webp';}
  function buildingSprite(kind,color){const key=kind+'|'+color;if(buildingSprites.has(key))return buildingSprites.get(key);const art=document.createElement('canvas');art.width=120;art.height=104;const g=art.getContext('2d');g.setTransform(2,0,0,2,56,64);for(const f of settlementModel(kind)){g.fillStyle=f.fill==='accent'?color:f.fill;g.fill(f.path);}if(buildingSprites.size>=32)buildingSprites.delete(buildingSprites.keys().next().value);buildingSprites.set(key,art);return art;}
  const siteArt=new Map();
  function resourceSprite(kind){
@@ -2418,7 +2497,7 @@ function mountGenesisAtlas(){
  function draw(){
  if(!host.isConnected||host.hidden||document.hidden||genesisLayer!=='global')return;
  const rect=c.getBoundingClientRect();if(!rect.width||!rect.height)return;
- const dpr=Math.min(devicePixelRatio||1,s.lowMotion?1:(atlasCamera.z>=12?2:1.5));w=rect.width;h=rect.height;if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}ctx.setTransform(c.width/w,0,0,c.height/h,0,0);
+ const dpr=Math.min(devicePixelRatio||1,s.lowMotion?1:(coarsePointer?1.5:atlasCamera.z>=12?2:1.5));w=rect.width;h=rect.height;if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}ctx.setTransform(c.width/w,0,0,c.height/h,0,0);
  scale=Math.min(w,h)/2048*atlasCamera.z;
  const px=x=>w/2+(x-atlasCamera.x)*scale,py=y=>h/2+(y-atlasCamera.y)*scale;
  ctx.fillStyle='#2e2e24';ctx.fillRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.rect(px(0),py(0),2048*scale,2048*scale);ctx.clip();const land=atlasLandscape(),sx=clamp(atlasCamera.x-w/(2*scale),0,2048),sy=clamp(atlasCamera.y-h/(2*scale),0,2048),ex=clamp(atlasCamera.x+w/(2*scale),0,2048),ey=clamp(atlasCamera.y+h/(2*scale),0,2048);if(ex>sx&&ey>sy)ctx.drawImage(land,sx*land.width/2048,sy*land.height/2048,(ex-sx)*land.width/2048,(ey-sy)*land.height/2048,px(sx),py(sy),(ex-sx)*scale,(ey-sy)*scale);
@@ -2450,25 +2529,30 @@ function mountGenesisAtlas(){
  }
  drawClaims(px,py);refreshRallyOverlay();paintTraffic();labelBoxes=[];scoutCities();streamSites();refreshNpcIntel();
  npcPins=[];
- if(npcIntel.identity===genesisIdentity()&&npcIntel.identity){
+ if(shows('threats')&&npcIntel.identity===genesisIdentity()&&npcIntel.identity){
  for(const s of npcIntel.sectors){const x=px(s.x),y=py(s.y),r=Math.max(3,8*scale),color=factionColor[s.faction_id]||'#c3c3ad';ctx.fillStyle=color;ctx.globalAlpha=.24;ctx.fillRect(x-r,y-r,r*2,r*2);ctx.globalAlpha=1;ctx.strokeStyle=color;ctx.lineWidth=1.5;ctx.strokeRect(x-r,y-r,r*2,r*2);if(atlasCamera.z>=12&&x>=0&&y>=0&&x<=w&&y<=h){pin(x,y,'◆',color,atlasCamera.z>=32?s.name:'');npcPins.push({a:x,b:y,sector:s});}}
  for(const m of npcIntel.wars.filter(v=>!v.resolved_at)){const a=npcIntel.factions.find(f=>f.id===m.attacker),b=npcIntel.sectors.find(s=>s.id===m.sector_id);if(!a||!b)continue;const p=clamp((Date.now()-Date.parse(m.launched_at))/Math.max(1,Date.parse(m.arrives_at)-Date.parse(m.launched_at)),0,1),x=px(a.x),y=py(a.y),ex=px(b.x),ey=py(b.y);ctx.strokeStyle=factionColor[m.attacker]||'#ffc777';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(ex,ey);ctx.stroke();ctx.setLineDash([]);pin(x+(ex-x)*p,y+(ey-y)*p,'➤',factionColor[m.attacker]||'#ffc777',atlasCamera.z>=16?String(m.deployed):'');}
  }
  sitePins=[];placePins=[];
  if(atlasCamera.z>=16&&cloudSession){
   for(const site of siteRows){
+   const style=atlasSites[site.kind];
+   if(!shows(style?.category||'landmarks'))continue;
    const a=px(site.x),b=py(site.y);if(a<0||b<0||a>w||b>h)continue;
-   pin(a,b,({mine:'◆',infected:'☣',outpost:'⚑',ruins:'▥'})[site.kind]||'◇','#c1d6b1',atlasCamera.z>=48?site.name:'',atlasCamera.z>=20?'site:'+site.kind:null);
+   pin(a,b,style?.symbol||'◇',style?.color||'#c1d6b1',atlasCamera.z>=(atlasFilter==='all'?48:24)?site.name:'',atlasCamera.z>=20?'site:'+site.kind:null);
    sitePins.push({a,b,site});
   }
  }
- for(const place of atlasPlaces){
+ for(const place of (shows('landmarks')?atlasPlaces:[])){
   const a=px(place.x),b=py(place.y);
   if(a<0||b<0||a>w||b>h)continue;
   if(place.id==='ironhook'&&atlasCamera.z<10)continue;
   pin(a,b,place.symbol,'#ffc777',place.name,['capital','ironhook'].includes(place.id)?(place.id==='capital'?'capital':'depot'):null);placePins.push({a,b,place});
  }
- drawn=[];const cells=new Map();for(const city of atlasCities){const a=px(city.x),b=py(city.y);if(a<0||a>w||b<0||b>h)continue;const key=Math.floor(a/18)+','+Math.floor(b/18);if(atlasCamera.z<12&&city.id!==shared.own?.id){const item=cells.get(key);if(item){item.count++;item.members.push(city);continue;}const item2={city,a,b,count:1,members:[city]};cells.set(key,item2);drawn.push(item2);}else drawn.push({city,a,b,count:1});}
+ const npcCities=npcIntel.identity===genesisIdentity()?npcIntel.cities:[];
+ const visibleCities=atlasCities.filter(city=>shows('cities')||city.id===shared.own?.id);
+ if(shows('threats'))visibleCities.push(...npcCities);
+ drawn=[];const cells=new Map();for(const city of visibleCities){const a=px(city.x),b=py(city.y);if(a<0||a>w||b<0||b>h)continue;const key=Math.floor(a/18)+','+Math.floor(b/18);if(atlasCamera.z<12&&city.id!==shared.own?.id){const item=cells.get(key);if(item){item.count++;item.members.push(city);continue;}const item2={city,a,b,count:1,members:[city]};cells.set(key,item2);drawn.push(item2);}else drawn.push({city,a,b,count:1});}
  drawn.sort((a,b)=>a.b-b.b);
  for(const q of drawn){
   const mine=q.city.id===shared.own?.id;
@@ -2479,11 +2563,41 @@ function mountGenesisAtlas(){
    ctx.fillStyle=glow;ctx.strokeStyle='#a6d9f1ab';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(0,-5,26,23,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.restore();
   }
   const npcColor={aggressive:'#ff796d',defensive:'#a6b9ff',economic:'#f2cf65',expansionist:'#c0a2ff'};
-  pin(q.a,q.b,q.count>1?String(q.count):q.city.npc?'⚑':'⌂',q.count>1?'#d5d9d0':mine?'#ffe29a':q.city.npc?(npcColor[q.city.personality]||'#d0baff'):'#85e7ed',q.count>1?q.count+' cities':q.city.callsign+(q.city.npc?' · NPC':''),q.count===1?(q.city.npc?'camp':'base'):null,q.city.hq_visual_level||q.city.hq||q.city.hq_level||1);
+  pin(q.a,q.b,q.count>1?String(q.count):q.city.npc?'⚑':'⌂',q.count>1?'#d5d9d0':mine?'#ffe29a':q.city.npc?(npcColor[q.city.personality]||'#d0baff'):'#85e7ed',q.count>1?q.count+' targets':q.city.callsign+(q.city.npc?' · NPC':''),q.count===1?(q.city.npc?'camp':'base'):null,q.city.hq_visual_level||q.city.hq||q.city.hq_level||1);
  }
  ctx.strokeStyle='#ffdf92';ctx.strokeRect(px(shared.x-16),py(shared.y-16),32*scale,32*scale);ctx.restore();
- status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+genesisZone(atlasCamera.x,atlasCamera.y).name+' · '+genesisZone(atlasCamera.x,atlasCamera.y).mult+'× mine rewards · '+atlasNote+(siteNote?' · '+siteNote:'')+(claimNote?' · '+claimNote:'');
+ updateVisibleTargets();
+ status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+genesisZone(atlasCamera.x,atlasCamera.y).name+' · '+genesisZone(atlasCamera.x,atlasCamera.y).mult+'× mine rewards'+(atlasFilter==='resources'&&atlasCamera.z<16?' · Zoom in for resource sites':'')+(atlasNote?' · '+atlasNote:'')+(siteNote?' · '+siteNote:'')+(claimNote?' · '+claimNote:'');
  }
+ function citySheet(city){focusAtlasCity(city);atlasCitySheet(city);scheduleDraw();}
+ host.findAtlasCity=id=>atlasCities.find(row=>row.id===id)||(npcIntel.identity===genesisIdentity()?npcIntel.cities.find(row=>row.id===id):null);
+ function siteSheet(site){
+  const e=allianceEscape,zone=genesisZone(site.x,site.y);
+  const kind=atlasSites[site.kind]?.label||'Exploration site';
+  host.selectedSite=site;
+  openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+e(site.name)+'</h2><p>'+kind+' · '+site.x+', '+site.y+'</p><p>'+e(zone.name)+(site.kind==='mine'?' · '+Number(site.reward)+' supplies · '+zone.mult+'× regional bonus':'')+'</p><button data-atlas-site="'+Number(site.id)+'">Inspect site</button>');
+ }
+ function updateVisibleTargets(){
+  const count=drawn.reduce((sum,pin)=>sum+pin.count,0)+sitePins.length+placePins.length+npcPins.length;
+  if(targetCount.textContent!==String(count))targetCount.textContent=String(count);
+  if(!targetDrawer.open)return;
+  const candidates=[
+   ...drawn.flatMap(pin=>(pin.members||[pin.city]).map(city=>({item:city,name:city.callsign,kind:city.id===shared.own?.id?'My base':city.npc?'NPC faction':'Player city',select:citySheet}))),
+   ...sitePins.map(({site})=>({item:site,name:site.name,kind:atlasSites[site.kind]?.label||'Exploration site',select:siteSheet})),
+   ...placePins.map(({place})=>({item:place,name:place.name,kind:'Landmark',select:placeSheet})),
+   ...npcPins.map(({sector})=>({item:sector,name:sector.name,kind:'Faction sector',select:npcSectorSheet})),
+  ];
+  const distance=({item})=>(item.x-atlasCamera.x)**2+(item.y-atlasCamera.y)**2;
+  nearbyTargets=candidates.sort((a,b)=>distance(a)-distance(b)).slice(0,12);
+  const e=allianceEscape;
+  const rows=nearbyTargets.map(({item,name,kind},i)=>'<button data-atlas-pick="'+i+'"><strong>'+e(name)+'</strong><small>'+kind+'<span>'+item.x+', '+item.y+'</span></small></button>').join('');
+  stableHTML(targetList,rows?(count>nearbyTargets.length?'<small>Closest '+nearbyTargets.length+' targets</small>':'')+rows:'<p class="small">No matching targets in view.</p>');
+ }
+ targetList.addEventListener('click',event=>{
+  const button=event.target.closest('[data-atlas-pick]');
+  const target=button&&nearbyTargets[Number(button.dataset.atlasPick)];
+  if(target){stopGlide();target.select(target.item);}
+ });
  function pinDistance(p,q,building){
   const size=clamp(.60+atlasCamera.z*.025,.60,1.28);
   const y=building?clamp(p.y,q.b-20*size,q.b+4*size):q.b;
@@ -2525,15 +2639,11 @@ function mountGenesisAtlas(){
  function end(e){if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);if(pts.size){begin();return;}if(pinched&&e.type==='pointerup'&&atlasCamera.z>=64&&enterAtlasRegion())return;if(moved&&!pinched&&e.type==='pointerup')releaseGlide();if(!moved&&e.type==='pointerup'){const place=pickPin(p,placePins),site=pickPin(p,sitePins),npc=pickPin(p,npcPins);const hit=drawn.reduce((best,q)=>{const d=pinDistance(p,q,q.count===1);return d<18&&(!best||d<best.d)?{...q,d}:best;},null);
  if(npc&&npc.d<Math.min(hit?.d??Infinity,place?.d??Infinity,site?.d??Infinity)){npcSectorSheet(npc.sector);return;}
  if(place&&place.d<(hit?.d??Infinity)&&place.d<=(site?.d??Infinity)){placeSheet(place.place);return;}
- if(site&&site.d<(hit?.d??Infinity)){
-  const t=site.site,esc=allianceEscape;
-  openSheet('<button class="close" data-act="close">Close ✕</button><h2>'+esc(t.name)+'</h2><p>'+esc(t.kind)+' · '+t.x+', '+t.y+'</p><p>'+esc(genesisZone(t.x,t.y).name)+(t.kind==='mine'?' · '+Number(t.reward)+' supplies · '+genesisZone(t.x,t.y).mult+'× regional bonus':'')+'</p><button data-atlas-site="'+Number(t.id)+'">Inspect site</button>');
-  host.selectedSite=t;return;
- }
- if(hit){if(hit.count===1){focusAtlasCity(hit.city);atlasCitySheet(hit.city);}
+ if(site&&site.d<(hit?.d??Infinity)){siteSheet(site.site);return;}
+ if(hit){if(hit.count===1){citySheet(hit.city);}
  else{
   const esc=allianceEscape;
-  openSheet('<button class="close" data-act="close">Close ✕</button><h2>Civilizations</h2>'+hit.members.map(city=>'<button data-atlas-city="'+esc(city.id)+'">'+esc(city.callsign)+' · '+city.x+', '+city.y+'</button>').join(' '));
+  openSheet('<button class="close" data-act="close">Close ✕</button><h2>Map targets</h2>'+hit.members.map(city=>'<button data-atlas-city="'+esc(city.id)+'">'+esc(city.callsign)+' · '+city.x+', '+city.y+'</button>').join(' '));
  }}else{atlasCamera.x=clamp(atlasCamera.x+(p.x-w/2)/scale,0,2047);atlasCamera.y=clamp(atlasCamera.y+(p.y-h/2)/scale,0,2047);}draw();}}
  c.onpointerup=end;c.onpointercancel=end;c.onlostpointercapture=end;c.addEventListener('wheel',e=>{e.preventDefault();const r=c.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.002),e.clientX-r.left,e.clientY-r.top);},{passive:false});
  host.querySelector('[data-atlas="in"]').onclick=()=>zoom(2);host.querySelector('[data-atlas="home"]').onclick=()=>{stopGlide();if(shared.own){focusAtlasCity(shared.own);scheduleDraw();}else{status.textContent='Place your city to locate your base.';}};
@@ -2562,28 +2672,33 @@ function mountGenesisAtlas(){
   const account=host.querySelector('[data-atlas-account]');
   account.innerHTML=!user?'<button data-act="cloud">Sign in to place or scout a city</button>':!shared.own?'<button data-city-register>Place my city on the map</button>':'<strong>'+allianceEscape(shared.own.callsign)+'</strong> · Your city at '+shared.own.x+', '+shared.own.y;
   if(!scouting){atlasNote='Sign in to scout cities';return;}
+  if(!navigator.onLine){atlasNote='Offline · showing available map data';return;}
+  if(Date.now()<scoutRetryAt)return;
   if(changed&&!cached)atlasNote='Scouting area…';
   scoutPending=true;
   scoutTimer=setTimeout(async()=>{
    const current=()=>generation===scoutGeneration&&host.isConnected&&cloudSession?.user?.id===user&&genesisLayer==='global';
-   if(!current())return;
    try{
-    const boundsFilter='&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom;
-    const [rows,npcs]=await Promise.all([
-     cloudRequest('/rest/v1/afterlight_bases?select='+cityFields+'&world_id=eq.1'+boundsFilter+'&order=x.asc,y.asc&limit=201','GET',undefined,true),
-     cloudRequest('/rest/v1/afterlight_npc_factions?select=id,name,personality,x,y,hq,troops,supplies,defense,research,last_action&world_id=eq.1'+boundsFilter,'GET',undefined,true).then(rows=>rows||[]).catch(()=>[])
-    ]);
     if(!current())return;
-    atlasCities=[...rows.slice(0,200),...npcs.map(n=>({...n,id:'npc:'+n.id,callsign:n.name,npc:true}))];
+    const boundsFilter='&x=gte.'+left+'&x=lte.'+right+'&y=gte.'+top+'&y=lte.'+bottom;
+    const rows=await cloudRequest('/rest/v1/afterlight_bases?select='+cityFields+'&world_id=eq.1'+boundsFilter+'&order=x.asc,y.asc&limit=201','GET',undefined,true)||[];
+    if(!current())return;
+    atlasCities=rows.slice(0,200);
     if(shared.own&&!atlasCities.some(city=>city.id===shared.own.id))atlasCities.push(shared.own);
-    atlasNote=rows.length>200?'Dense area · zoom in for more cities':atlasCities.length?'Tap a city to inspect it · flags are NPC factions':'No cities spotted in this area';
+    atlasNote=rows.length>200?'Zoom in for more cities':atlasCities.length?'':'No player cities spotted in this area';
     scoutCache.delete(key);scoutCache.set(key,{cities:atlasCities.slice(),note:atlasNote,at:Date.now()});if(scoutCache.size>16)scoutCache.delete(scoutCache.keys().next().value);
-   }catch{if(current())atlasNote='Scouting unavailable · move or try again shortly';}
-   if(generation===scoutGeneration)scoutPending=false;
-   if(current())scheduleDraw();
+   }catch{if(current()){scoutRetryAt=Date.now()+5000;atlasNote='Connection interrupted · retrying city updates';}}
+   finally{
+    if(generation===scoutGeneration)scoutPending=false;
+    if(current())scheduleDraw();
+   }
   },180);
  }
- host.refreshCities=()=>{scoutCities(true);refreshNpcIntel();};
+ host.refreshCities=(reconnected=false)=>{
+  if(genesisLayer!=='global'||host.hidden||document.hidden)return;
+  if(reconnected)scoutRetryAt=0;
+  scoutCities(true);refreshNpcIntel();scheduleDraw();
+ };
 
 }
 document.addEventListener('click',e=>{
@@ -2596,7 +2711,7 @@ document.addEventListener('click',e=>{
  }
  const button=e.target.closest('[data-atlas-city]');
  if(!button)return;
- const city=atlasCities.find(row=>row.id===button.dataset.atlasCity);
+ const city=$('genesisAtlas')?.findAtlasCity?.(button.dataset.atlasCity);
  if(city){focusAtlasCity(city);$('genesisAtlas')?.redrawAtlas?.();atlasCitySheet(city);}
 });
 window.addEventListener('resize',()=>$('genesisAtlas')?.redrawAtlas?.());
@@ -2640,7 +2755,7 @@ setInterval(()=>{
  updateGenesisCommandPanel();
 },1000);
 setInterval(()=>{if(tab==='HQ'&&!document.hidden)refreshGenesisCommand().then(updateGenesisCommandPanel);},8000);
-window.addEventListener('online',()=>{retryGenesisPlacement();pollRegionCities();$('genesisAtlas')?.refreshCities?.();});
+window.addEventListener('online',()=>{retryGenesisPlacement();pollRegionCities();$('genesisAtlas')?.refreshCities?.(true);});
 function setGenesisLayer(id){if(!['close','region','global'].includes(id))return;genesisLayer=id;const panel=document.getElementById('sharedWorld');if(!panel)return;panel.dataset.layer=id;const atlas=$('genesisAtlas');if(atlas){atlas.hidden=id!=='global';if(id==='global'&&atlas.dataset.ready!=='1')atlas.dataset.ready='';}if(id==='global'){clearWorld3();mountGenesisAtlas();atlas?.redrawAtlas?.();}else if(!world3&&world3On&&$('world3host'))mountWorld3();panel.querySelectorAll('[data-genesislayer]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.genesislayer===id)));if(world3&&id!=='global'){world3.reset();if(id==='close')world3.zoom(2.2);}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-genesislayer]');if(b){const layer=b.dataset.genesislayer;if(genesisLayer==='global'&&layer!=='global'&&cloudSession){$('genesisAtlas')?.enterAtlasRegion?.(layer);return;}setGenesisLayer(layer);}});
 let patrolWave=Math.floor(Date.now()/600000);
