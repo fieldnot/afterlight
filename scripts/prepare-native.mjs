@@ -1,0 +1,12 @@
+import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+const platform = process.argv[2];
+if (!['ios','android'].includes(platform)) throw Error('Choose ios or android');
+if (platform === 'ios' && process.platform !== 'darwin') throw Error('iOS preparation requires macOS with Xcode.');
+const cap = resolve('node_modules/@capacitor/cli/bin/capacitor');
+if (!existsSync(cap)) throw Error('Install project dependencies with npm install first.');
+const run = (...args) => execFileSync(process.execPath,[cap,...args],{stdio:'inherit'});
+if (!existsSync(platform)) run('add',platform);
+run('sync',platform);
+console.log(platform + ' native project synchronized; signing and device testing are still required.');
