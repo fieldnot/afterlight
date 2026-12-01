@@ -802,7 +802,8 @@ function restoreCivilization(raw,message){
  saveBlocked=true;
  location.reload();
 }
-function save(passive=false){if(saveBlocked)return;try{const now=Date.now(),raw=JSON.stringify(s);if(now-lastBackupAt>=60000){const prev=localStorage.getItem(key);if(prev){try{parseCivilizationSave(prev);localStorage.setItem(backupKey,prev);}catch(e){}}lastBackupAt=now;}localStorage.setItem(key,raw);storage=true;if(!passive)queueImmediateBackup();}catch(e){storage=false;}}
+let lastLocalWrite=0;
+function save(passive=false){if(saveBlocked)return;try{const now=Date.now();if(passive&&storage&&now-lastLocalWrite<3000)return;const raw=JSON.stringify(s);if(now-lastBackupAt>=60000){const prev=localStorage.getItem(key);if(prev){try{parseCivilizationSave(prev);localStorage.setItem(backupKey,prev);}catch(e){}}lastBackupAt=now;}localStorage.setItem(key,raw);lastLocalWrite=now;storage=true;if(!passive)queueImmediateBackup();}catch(e){storage=false;}}
 function prodRates(){
   const base={
     food:surfaceRate('food')+s.l.farm*0.72 + s.people*0.02,
@@ -1095,7 +1096,7 @@ function safeName(v){return String(v).replace(/[^\p{L}\p{N} ._'-]/gu,'').trim().
    const resources=[['Food','🌾','food'],['Water','💧','water'],['Energy','⚡','energy'],['Alloy','⚙️','alloy'],['Diamonds','◆','diamond']];
    const resourceHost=$('resources');if(!resourceHost.querySelector('[data-resource]'))resourceHost.innerHTML=resources.map(([n,ic,k])=>`<div class="res"><span>${ic} ${n}</span><b data-resource="${k}"></b></div>`).join('');for(const [n,ic,k] of resources){const el=resourceHost.querySelector('[data-resource="'+k+'"]');const v=fmt(s.res[k]);if(el.textContent!==v)el.textContent=v;}
    const ch=nextChapter();
-   $('chapterBox').innerHTML = ch ? `<div class="small">CHAPTER ${s.chapter+1} / ${chapters.length}</div><h3>${ch.name}</h3><div>${ch.text}</div><div class="row" style="margin-top:10px"><span class="pill">Reward: ${Object.entries(ch.reward).map(([k,v])=>`${v} ${k}`).join(', ')}</span><button data-act="chapter" ${!ch.done(s)?'disabled':''}>Claim Chapter Reward</button></div>` : `<h3>Campaign complete</h3><div>Your bunker is now in open-ended empire mode. Keep expanding.</div>`;
+   stableHTML($('chapterBox'),`<div class="small">CHAPTER ${s.chapter+1} / ${chapters.length}</div><h3>${ch.name}</h3><div>${ch.text}</div><div class="row" style="margin-top:10px"><span class="pill">Reward: ${Object.entries(ch.reward).map(([k,v])=>`${v} ${k}`).join(', ')}</span><button data-act="chapter" ${!ch.done(s)?'disabled':''}>Claim Chapter Reward</button></div>` : `<h3>Campaign complete</h3><div>Your bunker is now in open-ended empire mode. Keep expanding.</div>`);
    let alerts=[];
    if(s.gather) alerts.push('Gathering convoy · '+timeLeft(s.gather.end));
    if(s.training) alerts.push(`Training · ${timeLeft(s.training.end)}`);
@@ -2157,7 +2158,7 @@ function mountGenesisAtlas(){
     ink.restore();moving=true;
    }
   }
-  if(moving)trafficTimer=setTimeout(paintTraffic,s.lowMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches?1000:80);
+  if(moving)trafficTimer=setTimeout(paintTraffic,s.lowMotion||window.matchMedia('(prefers-reduced-motion: reduce)').matches?1000:33);
  }
  host.paintTraffic=paintTraffic;
  let scoutKey=null,scoutTimer,scoutGeneration=0,scoutUser=null,scoutPending=false;const scoutCache=new Map();
@@ -2277,7 +2278,7 @@ function mountGenesisAtlas(){
  function draw(){
  if(!host.isConnected||host.hidden||document.hidden||genesisLayer!=='global')return;
  const rect=c.getBoundingClientRect();if(!rect.width||!rect.height)return;
- const dpr=Math.min(devicePixelRatio||1,atlasCamera.z>=12?2:1.5);w=rect.width;h=rect.height;if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}ctx.setTransform(dpr,0,0,dpr,0,0);
+ const dpr=Math.min(devicePixelRatio||1,s.lowMotion?1:(atlasCamera.z>=12?2:1.5));w=rect.width;h=rect.height;if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}ctx.setTransform(c.width/w,0,0,c.height/h,0,0);
  scale=Math.min(w,h)/2048*atlasCamera.z;
  const px=x=>w/2+(x-atlasCamera.x)*scale,py=y=>h/2+(y-atlasCamera.y)*scale;
  ctx.fillStyle='#2e2e24';ctx.fillRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.rect(px(0),py(0),2048*scale,2048*scale);ctx.clip();const land=atlasLandscape(),sx=clamp(atlasCamera.x-w/(2*scale),0,2048),sy=clamp(atlasCamera.y-h/(2*scale),0,2048),ex=clamp(atlasCamera.x+w/(2*scale),0,2048),ey=clamp(atlasCamera.y+h/(2*scale),0,2048);if(ex>sx&&ey>sy)ctx.drawImage(land,sx*land.width/2048,sy*land.height/2048,(ex-sx)*land.width/2048,(ey-sy)*land.height/2048,px(sx),py(sy),(ex-sx)*scale,(ey-sy)*scale);
