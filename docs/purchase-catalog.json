@@ -1,0 +1,60 @@
+{
+  "status": "proposal_only_not_configured_in_stores",
+  "currency": "USD",
+  "products": [
+    {
+      "id": "afterlight.diamonds.survivor",
+      "type": "consumable",
+      "pricePreview": 0.99,
+      "diamonds": 100,
+      "vipXp": 100
+    },
+    {
+      "id": "afterlight.diamonds.commander",
+      "type": "consumable",
+      "pricePreview": 4.99,
+      "diamonds": 550,
+      "vipXp": 500
+    },
+    {
+      "id": "afterlight.diamonds.expansion",
+      "type": "consumable",
+      "pricePreview": 9.99,
+      "diamonds": 1200,
+      "vipXp": 1000
+    },
+    {
+      "id": "afterlight.diamonds.dominion",
+      "type": "consumable",
+      "pricePreview": 19.99,
+      "diamonds": 2600,
+      "vipXp": 2000
+    },
+    {
+      "id": "afterlight.diamonds.legendary",
+      "type": "consumable",
+      "pricePreview": 49.99,
+      "diamonds": 7000,
+      "vipXp": 5000
+    },
+    {
+      "id": "afterlight.diamonds.emperor",
+      "type": "consumable",
+      "pricePreview": 99.99,
+      "diamonds": 15000,
+      "vipXp": 10000
+    }
+  ],
+  "launchRequirements": [
+    "Native purchase integration",
+    "Store-provided localized prices",
+    "Authenticated server-side transaction verification",
+    "Atomic idempotent entitlement grants",
+    "Pending and cancelled purchases grant nothing",
+    "Refund and revocation handling",
+    "Account ownership checks",
+    "Apple and Google sandbox testing",
+    "Separate free-to-play progression"
+  ],
+  "notes": "Existing sandbox prices and rewards are retained as proposals only. Not a trusted grant source. Monthly passes and speedup packs require economy balancing before registration. No live checkout enabled."
+}
