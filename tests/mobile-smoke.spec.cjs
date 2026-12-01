@@ -182,3 +182,56 @@ test('two signed-in maps discover the same nearby city coordinates without searc
     await Promise.all(contexts.map(context => context.close()));
   }
 });
+
+test('mobile graphics falls back after a context loss and stays playable after reload', async ({ page }) => {
+  await page.route('**/*', route => {
+    const address = new URL(route.request().url());
+    if (address.origin !== url) return route.abort();
+    if (address.pathname === '/city3d.js') return route.abort();
+    if (address.pathname !== '/world3d.js') return route.continue();
+    return route.fulfill({
+      contentType: 'application/javascript',
+      body: `export function createWorld(host, map, select, fail) {
+        const canvas = host.appendChild(document.createElement('canvas'));
+        canvas.addEventListener('webglcontextlost', fail);
+        return { reset() {}, dispose() { canvas.remove(); } };
+      }`,
+    });
+  });
+  await page.goto(url);
+  await expect(page.locator('#cityViewport')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('afterlight_graphics'))).toBe('2d');
+  await page.locator('[data-prologue="3"]').click();
+  await page.getByRole('button', { name: 'Start playing freely' }).click();
+  await page.locator('#tabs [data-act="tab:Shared"]').click();
+
+  const canvas = page.locator('#world3host canvas');
+  await canvas.dispatchEvent('webglcontextlost');
+  await expect(page.locator('#world2host')).toBeVisible();
+  await expect(page.getByText('3D graphics interrupted', { exact: false })).toBeVisible();
+
+  await page.reload();
+  await page.locator('#tabs [data-act="tab:Shared"]').click();
+  await expect(page.locator('#world2host')).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('afterlight_world_graphics'))).toBe('2d');
+});
+
+test('the 2D recovery link takes priority over a saved 3D preference', async ({ page }) => {
+  const requestedRenderers = [];
+  page.on('request', request => {
+    if (/\/(city|world)3d\.js/.test(request.url())) requestedRenderers.push(request.url());
+  });
+  await page.route('**/*', route => route.request().url().startsWith(url + '/') ? route.continue() : route.abort());
+  await page.addInitScript(() => {
+    localStorage.setItem('afterlight_graphics', '3d');
+    localStorage.setItem('afterlight_world_graphics', '3d');
+  });
+  await page.goto(url + '/?graphics=2d');
+  await expect(page.locator('#cityViewport')).toBeVisible();
+  await page.locator('[data-prologue="3"]').click();
+  await page.getByRole('button', { name: 'Start playing freely' }).click();
+  await page.locator('#tabs [data-act="tab:Shared"]').click();
+  await expect(page.locator('#world2host')).toBeVisible();
+  expect(requestedRenderers).toEqual([]);
+});
