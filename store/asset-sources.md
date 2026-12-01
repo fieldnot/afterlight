@@ -14,6 +14,9 @@ Commercial release clearance is pending for the art sources below. A file URL or
 - medrig.webp — Genesis_Game_Art.zip
 - visor.webp — Genesis_Game_Art.zip
 - warden.webp — Genesis_Game_Art.zip
+- atlas-barracks.webp — render of the existing barracks GLB at https://v3b.fal.media/files/b/0ab3db09/CoUsJIJgMOYyCKEelg2R1_base_basic_pbr.glb
+- atlas-depot.webp — render of the existing depot GLB at https://v3b.fal.media/files/b/0ab3db06/RWQ2Sy_dLUeoV2lCOnWBP_base_basic_pbr.glb
+- atlas-truck.webp — render of the existing world truck GLB at https://v3b.fal.media/files/b/0ab41e8c/fvRbseFclMSm_X3L0_1f-_base_basic_pbr.glb
 
 The feature graphic crops the headquarters asset. The launcher and store icon derive from ios-release/AppIcon.png, whose original source needs confirmation. The screenshots depict the running game.
 

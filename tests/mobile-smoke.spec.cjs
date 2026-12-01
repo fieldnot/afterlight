@@ -36,6 +36,7 @@ test('mobile offline boot, navigation, map controls and save reload', async ({pa
   await page.getByRole('button', { name: 'Entire world', exact: true }).click();
   await expect(page.locator('#genesisAtlas canvas').first()).toBeVisible();
   await page.locator('[data-atlas="in"]').click();
+  await page.getByText('Map tools', { exact: true }).click();
   await page.locator('[data-atlas="night"]').click();
   await expect(page.locator('[data-atlas="night"]')).toHaveAttribute('aria-pressed','true');
   await page.locator('[data-atlas="fit"]').click();
@@ -234,4 +235,53 @@ test('the 2D recovery link takes priority over a saved 3D preference', async ({ 
   await page.locator('#tabs [data-act="tab:Shared"]').click();
   await expect(page.locator('#world2host')).toBeVisible();
   expect(requestedRenderers).toEqual([]);
+});
+
+test('the atlas filters nearby targets and preserves visible cities on reconnect', async ({ page }) => {
+  const own = { id: 'a', owner_id: accountA, callsign: 'North Watch', x: 1021, y: 1026, hq_visual_level: 1 };
+  const neighbor = { id: 'b', owner_id: accountB, callsign: 'East Haven', x: 1033, y: 1032, hq_visual_level: 2 };
+  let citiesAvailable = true;
+  const respond = async (route, address) => {
+    if (address.pathname.endsWith('/afterlight_bases')) {
+      if (address.searchParams.has('owner_id')) return route.fulfill({ json: [own] });
+      if (!citiesAvailable) return route.abort('connectionreset');
+      return route.fulfill({ json: [own, neighbor] });
+    }
+    if (address.pathname.endsWith('/afterlight_npc_factions')) return route.abort('failed');
+    if (address.pathname.endsWith('/afterlight_exploration_sites')) return route.fulfill({ json: [
+      { id: 1, name: 'Iron Creek', kind: 'mine', x: 1026, y: 1024, reward: 80 },
+      { id: 2, name: 'Broken Fort', kind: 'outpost', x: 1028, y: 1029 },
+    ] });
+    return route.fulfill({ json: [] });
+  };
+  await openSignedIn(page, accountA, respond);
+  await page.locator('#tabs [data-act="tab:Shared"]').click();
+  await page.getByRole('button', { name: 'Entire world', exact: true }).click();
+  const atlas = page.locator('#genesisAtlas');
+  const filters = atlas.getByRole('group', { name: 'Map filters' });
+  const targets = atlas.locator('.atlasTargets');
+  await filters.getByRole('button', { name: 'Cities' }).click();
+  await targets.locator('summary').click();
+  await expect(targets.getByRole('button', { name: /East Haven/ })).toBeVisible();
+  await expect(targets.getByRole('button', { name: /Citadel/ })).toHaveCount(0);
+
+  citiesAvailable = false;
+  await expect(atlas.locator('[data-atlas-status]')).toContainText('retrying city updates');
+  await expect(targets.getByRole('button', { name: /East Haven/ })).toBeVisible();
+  citiesAvailable = true;
+  neighbor.callsign = 'East Gate';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(targets.getByRole('button', { name: /East Gate/ })).toBeVisible();
+
+  await filters.getByRole('button', { name: 'Resources' }).click();
+  await expect(filters.getByRole('button', { name: 'Resources' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(targets.getByRole('button', { name: /Iron Creek/ })).toBeVisible();
+  await expect(targets.getByRole('button', { name: /East Gate|Broken Fort/ })).toHaveCount(0);
+  await targets.getByRole('button', { name: /Iron Creek/ }).click();
+  await expect(page.locator('#sheet')).toContainText('80 supplies');
+  await page.locator('#sheet [data-act="close"]').click();
+
+  await filters.getByRole('button', { name: 'Threats' }).click();
+  await expect(targets.getByRole('button', { name: /Broken Fort/ })).toBeVisible();
+  await expect(targets.getByRole('button', { name: /Iron Creek/ })).toHaveCount(0);
 });
