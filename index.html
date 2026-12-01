@@ -2026,7 +2026,7 @@ function regionalScenery(cx,cy){
   }
  }
  const defs='<defs><radialGradient id="slope" cx=".35" cy=".35" r=".65"><stop stop-color="#b2a37a" stop-opacity=".48"/><stop offset=".6" stop-color="#79815d" stop-opacity=".28"/><stop offset="1" stop-color="#58684f" stop-opacity="0"/></radialGradient><g id="pine">'+sceneryMark(0,0,1)+'</g><g id="stone">'+sceneryMark(0,0,1,true)+'</g></defs>';
- const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" preserveAspectRatio="none">'+defs+relief+'<path d="'+water+'" fill="none" stroke="#919078" stroke-width="65"/><path d="'+water+'" fill="none" stroke="#517b81" stroke-width="56"/><path d="'+route+'" fill="none" stroke="#77765f" stroke-width="11"/>'+art+'</svg>';
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" preserveAspectRatio="none">'+defs+relief+'<path d="'+water+'" fill="none" stroke="#919078" stroke-width="65"/><path d="'+water+'" fill="none" stroke="#365e68" stroke-width="56"/><path d="'+water+'" fill="none" stroke="#739c9b" stroke-width="36"/><path d="'+water+'" fill="none" stroke="#b1c9b3" stroke-opacity=".45" stroke-width="2"/><path d="'+route+'" fill="none" stroke="#3e4539" stroke-width="18"/><path d="'+route+'" fill="none" stroke="#b3a382" stroke-width="13"/><path d="'+route+'" fill="none" stroke="#77765f" stroke-width="9"/><path d="'+route+'" fill="none" stroke="#d8c89e" stroke-width="1" stroke-dasharray="6 9"/>'+art+'</svg>';
  const html='<img alt="" draggable="false" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none" src="data:image/svg+xml,'+encodeURIComponent(svg)+'">';
  lastRegionArt={cx,cy,html};return html;
 }
@@ -2080,7 +2080,7 @@ function atlasLandscape(){
   if(x===0)river.moveTo(x/2,y/2);else river.lineTo(x/2,y/2);
  }
  g.lineJoin='round';
- for(const [width,color] of [[4.8,'#414e40'],[3.3,'#a39d76'],[2.4,'#517a80'],[.75,'#86a6a0']]){
+ for(const [width,color] of [[7.2,'#414e40'],[5.8,'#a39d76'],[4.5,'#365e68'],[3.2,'#517a80'],[.65,'#86a6a0']]){
   g.lineWidth=width;g.strokeStyle=color;g.stroke(river);
  }
  // Roads and relief use the same coordinates as their landmark pins.
@@ -2089,10 +2089,16 @@ function atlasLandscape(){
   g.lineCap='round';for(const [width,color] of [[4.6,'#383d30'],[3.3,'#b2a183'],[2.1,'#69685c']]){g.lineWidth=width;g.strokeStyle=color;g.stroke(road);}
   g.lineWidth=.45;g.strokeStyle='#e1d3a0';g.setLineDash([3,5]);g.stroke(road);g.setLineDash([]);
  }
- for(let i=0;i<48;i++){
-  const x=220+(random()-.5)*155,y=228+(random()-.5)*70,r=4+random()*10;
-  g.fillStyle='#85826a';g.beginPath();g.moveTo(x-r,y+r);g.lineTo(x,y-r);g.lineTo(x+r,y+r);g.fill();
-  g.fillStyle='#555448';g.beginPath();g.moveTo(x,y-r);g.lineTo(x+r,y+r);g.lineTo(x+1,y+r/2);g.fill();
+ // Eastwatch's crossing and the Ashfall mountain range are baked into the atlas.
+ const bx=824,by=(1024+Math.sin(1648*.031)*7+Math.cos(1648*.008)*12)/2;
+ g.save();g.translate(bx,by);g.fillStyle='#29352f';g.fillRect(-4,-10,9,20);g.fillStyle='#9d917b';g.fillRect(-2.7,-10,5.4,20);
+ g.strokeStyle='#d5c6a0';g.lineWidth=.7;g.beginPath();g.moveTo(-3,-10);g.lineTo(-3,10);g.moveTo(3,-10);g.lineTo(3,10);g.stroke();g.restore();
+ const peaks=Array.from({length:64},()=>({x:220+(random()-.5)*155,y:228+(random()-.5)*70,r:4+random()*12})).sort((a,b)=>a.y-b.y);
+ for(const {x,y,r} of peaks){
+  g.fillStyle='#26382e55';g.beginPath();g.ellipse(x+r*.45,y+r*.55,r*1.3,r*.55,0,0,Math.PI*2);g.fill();
+  const shade=g.createLinearGradient(x-r,y,x+r,y);shade.addColorStop(0,'#aba68b');shade.addColorStop(.5,'#858475');shade.addColorStop(1,'#424a40');
+  g.fillStyle=shade;g.beginPath();g.moveTo(x-r,y+r*.6);g.lineTo(x-r*.35,y-r*.2);g.lineTo(x,y-r*1.4);g.lineTo(x+r*.45,y-r*.28);g.lineTo(x+r,y+r*.55);g.lineTo(x+r*.2,y+r*.85);g.closePath();g.fill();
+  g.fillStyle='#d5d0bc';g.beginPath();g.moveTo(x,y-r*1.4);g.lineTo(x-r*.35,y-r*.2);g.lineTo(x+r*.05,y-r*.53);g.lineTo(x+r*.35,y-r*.32);g.closePath();g.fill();
  }
  atlasLand=tile;return tile;
 }
@@ -2281,12 +2287,14 @@ function mountGenesisAtlas(){
   }
   siteArt.set(kind,art);return art;
  }
- function pin(x,y,symbol,color,label,building){
-  const size=clamp(.60+atlasCamera.z*.025,.60,1.28);
+ function pin(x,y,symbol,color,label,building,level=1){
+  const tier=building==='base'?clamp(Math.floor((Number(level)||1)/5),0,4):0;
+  const size=clamp(.60+atlasCamera.z*.025,.60,1.28)*(1+tier*.075);
   if(building&&building.startsWith('site:')&&atlasCamera.z>=20){const art=resourceSprite(building.slice(5));ctx.drawImage(art,x-28*size,y-30*size,56*size,48*size);}else if(building&&atlasCamera.z>=6){const img=building==='capital'?null:premiumArt[building==='depot'?'depot':building==='camp'?'barracks':'hq'];if(img?.complete&&img.naturalWidth&&atlasCamera.z>=12){const side=56*size;ctx.fillStyle='#14271d66';ctx.beginPath();ctx.ellipse(x+side*.12,y+side*.08,side*.43,side*.16,0,0,Math.PI*2);ctx.fill();ctx.drawImage(img,x-side/2,y-side*.86,side,side);ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y+side*.16,3,0,Math.PI*2);ctx.fill();}else{const art=buildingSprite(building,color);ctx.drawImage(art,x-28*size,y-32*size,60*size,52*size);}}else{
   ctx.fillStyle='rgba(12,18,16,.45)';ctx.beginPath();ctx.ellipse(x,y+5,12,8,0,0,Math.PI*2);ctx.fill();
   ctx.fillStyle='#222820';ctx.strokeStyle=color;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,10,0,2*Math.PI);ctx.fill();ctx.stroke();
   ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillStyle=color;ctx.fillText(symbol,x,y+4);}
+  if(tier&&atlasCamera.z>=12){ctx.fillStyle='#d6bd78';for(let k=0;k<tier;k++)ctx.fillRect(x-tier*2.5+k*5,y+11*size,3,3);}
   ctx.textAlign='center';
   if(!label||(building==='base'&&atlasCamera.z<6&&color!=='#ffe29a'))return;
   ctx.font='600 12px system-ui,sans-serif';
@@ -2381,7 +2389,7 @@ function mountGenesisAtlas(){
    ctx.fillStyle=glow;ctx.strokeStyle='#a6d9f1ab';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(0,-5,26,23,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.restore();
   }
   const npcColor={aggressive:'#ff796d',defensive:'#a6b9ff',economic:'#f2cf65',expansionist:'#c0a2ff'};
-  pin(q.a,q.b,q.count>1?String(q.count):q.city.npc?'⚑':'⌂',q.count>1?'#d5d9d0':mine?'#ffe29a':q.city.npc?(npcColor[q.city.personality]||'#d0baff'):'#85e7ed',q.count>1?q.count+' cities':q.city.callsign+(q.city.npc?' · NPC':''),q.count===1?(q.city.npc?'camp':'base'):null);
+  pin(q.a,q.b,q.count>1?String(q.count):q.city.npc?'⚑':'⌂',q.count>1?'#d5d9d0':mine?'#ffe29a':q.city.npc?(npcColor[q.city.personality]||'#d0baff'):'#85e7ed',q.count>1?q.count+' cities':q.city.callsign+(q.city.npc?' · NPC':''),q.count===1?(q.city.npc?'camp':'base'):null,q.city.hq||q.city.hq_level||1);
  }
  ctx.strokeStyle='#ffdf92';ctx.strokeRect(px(shared.x-16),py(shared.y-16),32*scale,32*scale);ctx.restore();
  status.textContent=Math.round(atlasCamera.x)+', '+Math.round(atlasCamera.y)+' · '+atlasCamera.z.toFixed(1)+'× · '+genesisZone(atlasCamera.x,atlasCamera.y).name+' · '+genesisZone(atlasCamera.x,atlasCamera.y).mult+'× mine rewards · '+atlasNote+(siteNote?' · '+siteNote:'')+(claimNote?' · '+claimNote:'');
@@ -2392,7 +2400,7 @@ function mountGenesisAtlas(){
   return Math.hypot(q.a-p.x,y-p.y);
  }
  function pickPin(p,list){
-  return list.reduce((best,q)=>{const d=pinDistance(p,q,['capital','ironhook'].includes(q.place?.id));return d<17&&(!best||d<best.d)?{...q,d}:best;},null);
+  return list.reduce((best,q)=>{const d=pinDistance(p,q,['capital','ironhook'].includes(q.place?.id)||(!!q.site&&atlasCamera.z>=20));return d<17&&(!best||d<best.d)?{...q,d}:best;},null);
  }
  function enterAtlasRegion(layer='region'){if(!cloudSession||shared.busy||genesisLayer!=='global')return false;stopGlide();shared.x=Math.round(atlasCamera.x);shared.y=Math.round(atlasCamera.y);nextWorldCamera=null;genesisLayer=layer;document.querySelector('[data-shared="refresh"]')?.click();return true;}
  function zoom(f,x=w/2,y=h/2){stopGlide();const old=Math.min(w,h)/2048*atlasCamera.z;const wx=atlasCamera.x+(x-w/2)/old,wy=atlasCamera.y+(y-h/2)/old;atlasCamera.z=clamp(atlasCamera.z*f,1,64);const ns=Math.min(w,h)/2048*atlasCamera.z;atlasCamera.x=clamp(wx-(x-w/2)/ns,0,2047);atlasCamera.y=clamp(wy-(y-h/2)/ns,0,2047);if(f>1&&atlasCamera.z>=64&&enterAtlasRegion())return;scheduleDraw();}
