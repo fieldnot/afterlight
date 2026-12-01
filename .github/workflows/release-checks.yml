@@ -16,6 +16,6 @@ jobs:
           node-version: '22'
       - run: npm run check
       - run: npm run build:web
-      - run: npm exec --yes --package=@playwright/test@1.56.1 -- playwright install --with-deps chromium
       - run: npm install --no-save --package-lock=false @playwright/test@1.56.1
+      - run: npx playwright install --with-deps chromium
       - run: npx playwright test tests/mobile-smoke.spec.cjs --reporter=line
