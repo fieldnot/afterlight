@@ -33,7 +33,7 @@ test('mobile offline boot, navigation, map controls and save reload', async ({pa
   await page.locator('#tabs [data-act="tab:Inventory"]').click();
   await expect(page.locator('.bagPanel')).toBeVisible();
   await page.locator('#tabs [data-act="tab:Shared"]').click();
-  await page.locator('[data-genesislayer="global"]').click();
+  await page.getByRole('button', { name: 'Entire world', exact: true }).click();
   await expect(page.locator('#genesisAtlas canvas').first()).toBeVisible();
   await page.locator('[data-atlas="in"]').click();
   await page.locator('[data-atlas="night"]').click();
@@ -46,4 +46,139 @@ test('mobile offline boot, navigation, map controls and save reload', async ({pa
   await expect(page.locator('#bootBanner')).toHaveCount(0);
   await expect(page.locator('#tabs')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+const backend = 'https://afterlight-test.supabase.co';
+const accountA = '3f10a2c6-ee0e-4102-b767-7c626e2636aa';
+const accountB = '702ef1fc-2f7d-4a42-ac19-5438e4f5aa06';
+const saveKey = 'afterlight_v04';
+
+async function openSignedIn(page, user, respond) {
+  await page.route('**/*', async route => {
+    const address = new URL(route.request().url());
+    if (address.origin === url) return route.continue();
+    if (address.origin !== backend) return route.abort();
+    await respond(route, address);
+  });
+  await page.addInitScript(({ backend, user, saveKey }) => {
+    localStorage.setItem('afterlight_cloud_config', JSON.stringify({ url: backend, key: 'sb_publishable_test' }));
+    localStorage.setItem('afterlight_player_session', localStorage.getItem('afterlight_player_session') || JSON.stringify({
+      project: backend,
+      session: { user: { id: user }, access_token: user, refresh_token: 'test', expires_at: Math.floor(Date.now() / 1000) + 3600 },
+    }));
+    localStorage.setItem('afterlight_graphics', '2d');
+    localStorage.setItem('afterlight_world_graphics', '2d');
+    if (localStorage.getItem(saveKey)) return;
+    window.addEventListener('DOMContentLoaded', () => { s.prologueSeen = true; save(true); });
+  }, { backend, user, saveKey });
+  await page.goto(url);
+  await expect(page.locator('#bootBanner')).toHaveCount(0);
+  const intro = page.locator('[data-prologue="3"]');
+  if (await intro.isVisible()) {
+    await intro.click();
+    await page.getByRole('button', { name: 'Start playing freely' }).click();
+  }
+}
+
+test('a committed backup survives a lost response and preserves a concurrent cloud revision', async ({ page }) => {
+  let remote = null;
+  let loseNextWriteResponse = false;
+  let dropConnection = false;
+  const accepted = [];
+  const respond = async (route, address) => {
+    if (!address.pathname.endsWith('/civilization_saves')) return route.fulfill({ json: [] });
+    if (dropConnection) return route.abort('internetdisconnected');
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: remote ? [remote] : [] });
+    if (req.method() === 'POST' && remote) return route.fulfill({ json: [] });
+    if (req.method() === 'PATCH' && address.searchParams.get('updated_at') !== 'eq.' + remote?.updated_at) {
+      return route.fulfill({ json: [] });
+    }
+    const { state, updated_at } = req.postDataJSON();
+    remote = { state, updated_at, operation: state._backupOperation };
+    accepted.push(remote);
+    if (loseNextWriteResponse) {
+      loseNextWriteResponse = false;
+      return route.abort('failed');
+    }
+    return route.fulfill({ json: [{ updated_at }] });
+  };
+  await openSignedIn(page, accountA, respond);
+  await expect.poll(() => accepted.length).toBeGreaterThan(0);
+
+  // The standard action click path must save even when its handler doesn't call save().
+  const checkpoint = accepted.length;
+  loseNextWriteResponse = true;
+  await page.evaluate(() => {
+    const action = document.createElement('button');
+    action.dataset.act = 'loginreward';
+    document.body.append(action);
+    action.click();
+    action.remove();
+  });
+  await expect.poll(() => accepted[checkpoint]?.state.loginDay).toBeTruthy();
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).loginDay, saveKey)).toBeTruthy();
+  dropConnection = true;
+  await page.reload();
+  await expect(page.locator('#bootBanner')).toHaveCount(0);
+
+  // Another local change is recorded while the earlier write is awaiting confirmation.
+  await page.evaluate(() => { s.playerCallsign = 'Offline changes'; save(); });
+  dropConnection = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => remote?.state.playerCallsign).toBe('Offline changes');
+  expect(accepted.filter(entry => entry.operation === accepted[checkpoint].operation)).toHaveLength(1);
+  await expect.poll(() => page.evaluate(key => localStorage.getItem(key + '_cloud_pending'), saveKey)).toBeNull();
+
+  // The client can see a conflict, but must preserve the other device's newer copy.
+  const revision = new Date(Date.parse(remote.updated_at) + 500).toISOString();
+  remote = { updated_at: revision, operation: 'another-device', state: { ...remote.state, playerCallsign: 'Other device' } };
+  await page.evaluate(() => { s.playerCallsign = 'Stale device'; save(); });
+  await expect(page.locator('#footer')).toContainText('Paused: another backup needs review');
+  expect(remote.state.playerCallsign).toBe('Other device');
+  expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).playerCallsign, saveKey)).toBe('Stale device');
+});
+
+test('two signed-in maps discover the same nearby city coordinates without search', async ({ browser }) => {
+  const contexts = await Promise.all([browser.newContext(devices['iPhone 13']), browser.newContext(devices['iPhone 13'])]);
+  try {
+    const [first, second] = await Promise.all(contexts.map(context => context.newPage()));
+    const cities = [
+      { id: 'a', owner_id: accountA, callsign: 'North Watch', x: 1021, y: 1026, hq_visual_level: 1 },
+      { id: 'b', owner_id: accountB, callsign: 'East Haven', x: 1029, y: 1026, hq_visual_level: 2 },
+    ];
+    let revealNeighbor = false;
+    const respond = async (route, address) => {
+      if (!address.pathname.endsWith('/afterlight_bases')) return route.fulfill({ json: [] });
+      const user = route.request().headers().authorization?.replace('Bearer ', '');
+      const ownOnly = address.searchParams.has('owner_id');
+      const filters = ['x', 'y'].map(axis => address.searchParams.getAll(axis));
+      const rows = cities.filter(city => (city.owner_id === user || (!ownOnly && revealNeighbor)) &&
+        filters.every((range, i) => range.every(filter => {
+          const [operator, value] = filter.split('.');
+          const coordinate = city[i === 0 ? 'x' : 'y'];
+          return operator === 'gte' ? coordinate >= Number(value) : coordinate <= Number(value);
+        })));
+      return route.fulfill({ json: rows });
+    };
+    await Promise.all([openSignedIn(first, accountA, respond), openSignedIn(second, accountB, respond)]);
+    await Promise.all([first, second].map(page => page.locator('#tabs [data-act="tab:Shared"]').click()));
+    await expect(first.locator('.sharedBase.mine')).toHaveText('North Watch');
+    await expect(second.locator('.sharedBase.mine')).toHaveText('East Haven');
+    await expect(first.locator('[data-shared="inspect:b"]')).toHaveCount(0);
+    revealNeighbor = true;
+    await Promise.all([
+      expect(first.locator('[data-shared="inspect:b"]')).toHaveText('East Haven'),
+      expect(second.locator('[data-shared="inspect:a"]')).toHaveText('North Watch'),
+    ]);
+    for (const page of [first, second]) {
+      const coordinates = await page.evaluate(() => shared.rows.map(({ x, y }) => [x, y]).sort((a, b) => a[0] - b[0]));
+      expect(coordinates).toEqual([[1021, 1026], [1029, 1026]]);
+    }
+    await first.evaluate(() => setPlayerSession(null));
+    await expect(first.locator('.sharedBase')).toHaveCount(0);
+    await expect(second.locator('[data-shared="inspect:a"]')).toHaveText('North Watch');
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
 });
