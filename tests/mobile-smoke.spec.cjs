@@ -28,10 +28,12 @@ test('mobile offline boot, navigation, map controls and save reload', async ({pa
   await page.goto(url);
   await expect(page.locator('#bootBanner')).toHaveCount(0);
   await expect(page.locator('#tabs')).toBeVisible();
-  await page.evaluate(()=>{document.getElementById('modal').classList.remove('show');});
+  await page.locator('[data-prologue="3"]').click();
+  await page.getByRole('button',{name:'Start playing freely'}).click();
   await page.locator('#tabs [data-act="tab:Inventory"]').click();
   await expect(page.locator('.bagPanel')).toBeVisible();
   await page.locator('#tabs [data-act="tab:Shared"]').click();
+  await page.locator('[data-genesislayer="global"]').click();
   await expect(page.locator('#genesisAtlas canvas').first()).toBeVisible();
   await page.locator('[data-atlas="in"]').click();
   await page.locator('[data-atlas="night"]').click();
