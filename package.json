@@ -5,8 +5,8 @@
   "scripts": {
     "build:web": "node scripts/stage-web.mjs",
     "check": "node scripts/check-web.mjs",
-    "ios:prepare": "npm run build:web && cap add ios && cap sync ios",
-    "android:prepare": "npm run build:web && cap add android && cap sync android"
+    "ios:prepare": "npm run check && npm run build:web && node scripts/prepare-native.mjs ios",
+    "android:prepare": "npm run check && npm run build:web && node scripts/prepare-native.mjs android"
   },
   "dependencies": {
     "@capacitor/core": "7.4.4",
