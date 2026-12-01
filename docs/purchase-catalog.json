@@ -43,6 +43,46 @@
       "pricePreview": 99.99,
       "diamonds": 15000,
       "vipXp": 10000
+    },
+    {
+      "id": "afterlight.pass.frontier30",
+      "type": "consumable_fixed_term",
+      "pricePreview": 4.99,
+      "durationDays": 30,
+      "diamondsUpfront": 200,
+      "diamondsPerDay": 40,
+      "vipXp": 500
+    },
+    {
+      "id": "afterlight.pass.command30",
+      "type": "consumable_fixed_term",
+      "pricePreview": 9.99,
+      "durationDays": 30,
+      "diamondsUpfront": 500,
+      "diamondsPerDay": 90,
+      "vipXp": 1000
+    },
+    {
+      "id": "afterlight.speed.construction",
+      "type": "consumable",
+      "pricePreview": 2.99,
+      "constructionMinutes": 180,
+      "vipXp": 300
+    },
+    {
+      "id": "afterlight.speed.training",
+      "type": "consumable",
+      "pricePreview": 2.99,
+      "trainingMinutes": 180,
+      "vipXp": 300
+    },
+    {
+      "id": "afterlight.speed.combined",
+      "type": "consumable",
+      "pricePreview": 9.99,
+      "constructionMinutes": 480,
+      "trainingMinutes": 480,
+      "vipXp": 1000
     }
   ],
   "launchRequirements": [
@@ -56,5 +96,5 @@
     "Apple and Google sandbox testing",
     "Separate free-to-play progression"
   ],
-  "notes": "Existing sandbox prices and rewards are retained as proposals only. Not a trusted grant source. Monthly passes and speedup packs require economy balancing before registration. No live checkout enabled."
+  "notes": "All amounts are proposals, not live offers. New pass and speedup products are not supported by the proposed diamond-only grant RPC. No automatic renewal. Pass claims require server time, unique per-day claims and verified entitlement. Do not activate until economy balancing, billing and refund testing are complete."
 }
