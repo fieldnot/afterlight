@@ -2292,14 +2292,29 @@ function mountGenesisAtlas(){
    rallyOverlay.rows=rallies.map(v=>({...v,base:bases.find(b=>b.id===v.leader_base),contributors:hits.filter(h=>h.rally_id===v.id).map(h=>({...h,base:bases.find(b=>b.id===h.base_id)})).filter(h=>h.base)})).filter(v=>v.base);
   }catch{}finally{rallyOverlayBusy=false;if(current())paintTraffic();}
  }
+ let depotHit=null;
  function paintTraffic(){
   clearTimeout(trafficTimer);
   if(!ink||!host.isConnected||host.hidden||document.hidden||genesisLayer!=='global')return;
   if(traffic.width!==c.width||traffic.height!==c.height){traffic.width=c.width;traffic.height=c.height;}
   ink.setTransform(c.width/w,0,0,c.height/h,0,0);ink.clearRect(0,0,w,h);
   const home=shared.own;
-  if(!home||!cloudSession||dispatchAccount!==cloudSession.user.id||w<=1||h<=1)return;
-  const now=Date.now();let moving=false;
+  depotHit=null;
+  const trip=depotTrip();
+  if(trip&&w>1&&h>1){
+   const px=x=>w/2+(x-atlasCamera.x)*scale,py=y=>h/2+(y-atlasCamera.y)*scale;
+   const x=px(trip.x),y=py(trip.y);
+   ink.save();ink.strokeStyle='#ffd079';ink.lineWidth=2;ink.setLineDash([5,4]);
+   ink.beginPath();ink.moveTo(px(trip.home.x),py(trip.home.y));ink.lineTo(px(1017),py(1031));ink.stroke();ink.setLineDash([]);
+   const truck=premiumArt.truck;
+   if(truck?.naturalWidth){ink.drawImage(truck,x-18,y-18,36,36);}
+   else{ink.font='22px system-ui';ink.textAlign='center';ink.fillText('🚚',x,y+7);}
+   ink.restore();depotHit={x,y};
+  }
+  if(!home||!cloudSession||dispatchAccount!==cloudSession.user.id||w<=1||h<=1){
+   if(trip)trafficTimer=setTimeout(paintTraffic,s.lowMotion?500:100);return;
+  }
+  const now=Date.now();let moving=!!trip;
   if(rallyOverlay.identity===genesisIdentity())for(const rally of rallyOverlay.rows){
    const end=Date.parse(rally.launches_at);if(end<=now)continue;
    const x=w/2+(rally.base.x-atlasCamera.x)*scale,y=h/2+(rally.base.y-atlasCamera.y)*scale;
@@ -2564,6 +2579,11 @@ function mountGenesisAtlas(){
   const a=px(place.x),b=py(place.y);
   if(a<0||b<0||a>w||b>h)continue;
   if(place.id==='ironhook'&&atlasCamera.z<10)continue;
+  if(place.id==='ironhook'&&atlasCamera.z>=16){
+   ctx.save();ctx.translate(a,b);ctx.fillStyle='#807763';ctx.fillRect(-26,2,53,10);ctx.fillRect(18,8,9,18);
+   ctx.strokeStyle='#32454a';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-26,4);ctx.lineTo(-23,-17);ctx.lineTo(-20,4);ctx.stroke();
+   ctx.fillStyle='#8cb7ba';ctx.fillRect(-29,-21,13,8);ctx.beginPath();ctx.ellipse(-22.5,-21,6.5,3,0,0,Math.PI*2);ctx.fill();ctx.restore();
+  }
   pin(a,b,place.symbol,'#ffc777',place.name,['capital','ironhook'].includes(place.id)?(place.id==='capital'?'capital':'depot'):null);placePins.push({a,b,place});
  }
  const npcCities=npcIntel.identity===genesisIdentity()?npcIntel.cities:[];
@@ -2653,7 +2673,7 @@ function mountGenesisAtlas(){
   const now=performance.now(),dt=Math.max(4,now-lastMove);
   vx=clamp((point.x-previous.x)/dt,-2,2);vy=clamp((point.y-previous.y)/dt,-2,2);
   lastMove=now;pts.set(e.pointerId,point);const m=metric();if(Math.hypot(m.x-start.x,m.y-start.y)>4||pts.size>1)moved=true;if(!moved)return;atlasCamera.z=clamp(start.d&&m.d?start.z*m.d/start.d:start.z,1,64);const ns=Math.min(w,h)/2048*atlasCamera.z;atlasCamera.x=clamp(start.cx+(start.x-w/2)/start.scale-(m.x-w/2)/ns,0,2047);atlasCamera.y=clamp(start.cy+(start.y-h/2)/start.scale-(m.y-h/2)/ns,0,2047);scheduleDraw();};
- function end(e){if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);if(pts.size){begin();return;}if(pinched&&e.type==='pointerup'&&atlasCamera.z>=64&&enterAtlasRegion())return;if(moved&&!pinched&&e.type==='pointerup')releaseGlide();if(!moved&&e.type==='pointerup'){const place=pickPin(p,placePins),site=pickPin(p,sitePins),npc=pickPin(p,npcPins);const hit=drawn.reduce((best,q)=>{const d=pinDistance(p,q,q.count===1);return d<18&&(!best||d<best.d)?{...q,d}:best;},null);
+ function end(e){if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);if(pts.size){begin();return;}if(pinched&&e.type==='pointerup'&&atlasCamera.z>=64&&enterAtlasRegion())return;if(moved&&!pinched&&e.type==='pointerup')releaseGlide();if(!moved&&e.type==='pointerup'){if(depotHit&&Math.hypot(p.x-depotHit.x,p.y-depotHit.y)<20){depotSheet();return;}const place=pickPin(p,placePins),site=pickPin(p,sitePins),npc=pickPin(p,npcPins);const hit=drawn.reduce((best,q)=>{const d=pinDistance(p,q,q.count===1);return d<18&&(!best||d<best.d)?{...q,d}:best;},null);
  if(npc&&npc.d<Math.min(hit?.d??Infinity,place?.d??Infinity,site?.d??Infinity)){npcSectorSheet(npc.sector);return;}
  if(place&&place.d<(hit?.d??Infinity)&&place.d<=(site?.d??Infinity)){placeSheet(place.place);return;}
  if(site&&site.d<(hit?.d??Infinity)){siteSheet(site.site);return;}
@@ -2807,6 +2827,15 @@ function depotSkill(leader){
  if(leader===4||leader===0)return {name:'Fortify',type:'guard'};
  return {name:'Shield breaker',type:'attack'};
 }
+function depotTrip(now=Date.now()){
+ const d=s.depot,crew=depotCrews[d?.crew];
+ if(!crew||!d.arrival||now>=d.arrival)return null;
+ const elapsed=Math.max(0,1-(d.arrival-now)/(crew.seconds*1000));
+ const progress=d.captured?Math.min(1,elapsed/.45,(1-elapsed)/.45):elapsed;
+ const phase=!d.captured||elapsed<.45?'Outbound':elapsed<=.55?'Loading':'Returning';
+ const home=d.origin||{x:1024,y:1024};
+ return {x:home.x+(1017-home.x)*progress,y:home.y+(1031-home.y)*progress,home,phase,cargo:d.captured?crew.cargo:0};
+}
 function depotAdvance(){
  const d=s.depot;
  if(!d?.arrival||Date.now()<d.arrival)return false;
@@ -2832,7 +2861,7 @@ function depotSheet(){
   const incoming=(b.turn+1)%3===0;
   body='<div class="wardenScene"><div class="wardenGate">IRONHOOK</div><div class="wardenUnit" aria-hidden="true"></div><div class="crewLine" aria-hidden="true"><i></i><i></i><i></i></div></div><h3>Brass Warden · '+Math.max(0,b.enemy)+' HP</h3><progress max="24" value="'+Number(b.enemy)+'"></progress><p>Crew '+Number(b.hp)+'/22 · Guard '+Number(b.guard)+' · Charge '+Number(b.charge)+'/6</p><p>'+(incoming?'Heavy attack incoming. Brace for impact.':'Your crew has a clear shot.')+'</p><div class="row"><button data-depot="volley">Focus fire</button><button data-depot="brace">Brace</button><button data-depot="skill" '+(b.charge<6?'disabled':'')+'>'+skill.name+'</button></div><p role="status">'+allianceEscape(b.board?'Your crew is at the gate. Choose an order.':b.note)+'</p>';
  }else if(d.arrival){
-  body='<p>'+d.crew+' crew dispatched. '+(d.captured?'Cargo returns':'Boss encounter opens')+' at '+new Date(d.arrival).toLocaleTimeString()+'.</p>';
+  body='<p>'+ (depotTrip()?.phase||'Arriving')+' · '+(d.captured?crew.cargo:0)+' alloy on manifest</p><button data-depot="track">Locate truck</button><p>'+d.crew+' crew dispatched. '+(d.captured?'Cargo returns':'Boss encounter opens')+' at '+new Date(d.arrival).toLocaleTimeString()+'.</p>';
  }else{
   const choices=[-1,...new Set(s.commanders)].map(id=>'<option value="'+id+'" '+(id===leader?'selected':'')+'>'+(commanders[id]?.name||'Duty officer')+' · '+depotSkill(id).name+'</option>').join('');
   body='<p>'+(d.captured?'Your flag controls this campaign depot.':'The Brass Warden holds this depot. Capture reward: 100 alloy.')+'</p><div class="row">'+Object.keys(depotCrews).map(k=>'<button data-depot="crew" data-crew="'+k+'" aria-pressed="'+(k===d.crew)+'">'+(k===d.crew?'✓ ':'')+k+'</button>').join('')+'</div><p>'+crew.seconds+'s '+(d.captured?'round trip':'to target')+' · '+crew.cargo+' alloy per supply run · '+crew.armor+' starting guard</p><label>Commander <select id="depotLeader">'+choices+'</select></label><p><button data-depot="send">'+(d.captured?'Send supply run':'March to depot')+'</button></p><p role="status">'+allianceEscape(d.note||'')+'</p>';
@@ -2848,7 +2877,13 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-depot]');if(!el)return;
  const d=depotState(),action=el.dataset.depot,b=d.battle;
  if(action==='crew'&&!b&&!d.arrival&&Object.hasOwn(depotCrews,el.dataset.crew))d.crew=el.dataset.crew;
- if(action==='send'&&!b&&!d.arrival)d.arrival=Date.now()+depotCrews[d.crew].seconds*1000;
+ if(action==='send'&&!b&&!d.arrival){
+  const home=shared.own||{x:1024,y:1024};
+  d.origin={x:home.x,y:home.y};d.arrival=Date.now()+depotCrews[d.crew].seconds*1000;
+ }
+ if(action==='track'&&d.arrival){
+  const trip=depotTrip();if(trip){closeSheet();tab='Shared';render();focusAtlasCity(trip);setGenesisLayer('global');$('genesisAtlas')?.redrawAtlas?.();return;}
+ }
  if(b&&['volley','brace'].includes(action)){
   delete b.board;b.charge=Math.min(6,b.charge+2);
   if(action==='brace'){b.guard+=4;b.enemy-=1;b.note='The crew takes cover behind the truck.';}
