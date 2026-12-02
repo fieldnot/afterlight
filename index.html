@@ -3339,5 +3339,36 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-clou
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&enabled)stop();});
 })();
 </script>
+<script>
+// Opt-in browser checkout for the playtest. All rewards stay in the sandbox.
+(() => {
+ const url = new URL(location.href);
+ if (!url.searchParams.has('testshop') && !url.searchParams.has('convoy_test')) return;
+ const panel = document.createElement('dialog');
+ panel.innerHTML = '<h2>Founder’s Convoy · test shop</h2><p>Gold convoy skin and three 5-minute speedups for your test inventory. Use a Stripe test card. No money moves.</p><button type="button">Open test checkout · $4.99</button> <button type="button">Close</button><p role="status"></p>';
+ document.body.append(panel);
+ const [buy, close] = panel.querySelectorAll('button');
+ const status = panel.querySelector('[role=status]');
+ const receipt = url.searchParams.get('convoy_test');
+ if (receipt) buy.textContent = 'Claim test purchase';
+ close.onclick = () => panel.close();
+ async function check() {
+  buy.disabled = true;
+  try {
+   if (!genesisIdentity()) throw Error('Sign in to Afterlight first, then reopen this test link.');
+   const data = await cloudRequest('/functions/v1/convoy-test-checkout','POST',receipt ? {action:'recover',session:receipt} : {action:'start'},true);
+   if (data.reward) {
+    status.textContent = 'Your test inventory holds the gold convoy skin and '+data.reward.five_minute_speedups+' five-minute speedups.';
+    buy.hidden = true;
+   } else if (new URL(data.url).origin === 'https://checkout.stripe.com') location.assign(data.url);
+   else throw Error('Checkout unavailable.');
+  } catch (error) { status.textContent = error.message; }
+  finally { buy.disabled = false; }
+ }
+ buy.onclick = check;
+ panel.showModal();
+ if (receipt) check();
+})();
+</script>
 </body>
 </html>
