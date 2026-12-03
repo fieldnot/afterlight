@@ -731,7 +731,45 @@ function allianceDashboard(own,q){
  const memberCount=own?q.members.length:0;
  return '<div class="allianceOverview"><div class="allianceCrest">⬡</div><div><h2>'+name+'</h2><p>'+memberCount+'/100 members · Genesis online beta</p></div></div><div class="allianceMenu"><button data-alliancejump="rallies">⚔<br>Rallies</button><button data-alliancejump="members">♟<br>Members</button><button data-alliancejump="chat">▤<br>Comms</button><button data-act="tab:Shared">◎<br>World & rankings</button><button data-act="tab:Missions">⚙<br>Solo research</button><button data-act="tab:AllianceShop">◇<br>Solo exchange</button><button data-ally="refresh">↻<br>Refresh</button></div><p class="small">Online assistance, gifts, shop and PvP reinforcements are not yet available.</p>';
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-alliancejump]');if(!b)return;const id={rallies:'ALLIANCE RALLIES',members:'members',chat:'ALLIANCE COMMS'}[b.dataset.alliancejump];const target=[...document.querySelectorAll('#onlineAlliance h2,#onlineAlliance h3,#onlineAlliance p')].find(x=>x.textContent.includes(id)&&!x.closest('.allianceOverview'));if(target)target.scrollIntoView({block:'center'});else gameFeedback('Join or refresh an alliance first');});
+function openComms(channel='world'){
+ const world=channel==='world',owner=genesisIdentity();
+ openSheet(`<button class="close" data-act="close">Close ✕</button><h2>Comms</h2><div class="row"><button data-channel="world" aria-pressed="${world}">World</button><button data-channel="alliance" aria-pressed="${!world}">Alliance</button></div><p>${world?'All Genesis players':'Your alliance members'}</p><div id="channelLog" style="max-height:38vh;overflow:auto"></div><form id="channelForm"><input maxlength="300" aria-label="Message" required><button disabled>Send</button></form><small id="channelStatus" role="status"></small>`);
+ const form=$('channelForm'),log=$('channelLog'),status=$('channelStatus'),input=form.querySelector('input'),send=form.querySelector('button');
+ const active=()=>form.isConnected&&$('modal').classList.contains('show')&&owner===genesisIdentity();
+ let base,group,reading=false;
+ async function refresh(){
+   if(!active()||reading||document.hidden)return;
+   reading=true;
+   try{
+     if(!owner)throw Error('Sign in to open Comms.');
+     base??=(await cloudRequest('/rest/v1/afterlight_bases?select=id&world_id=eq.1&owner_id=eq.'+encodeURIComponent(cloudSession.user.id),'GET',undefined,true))[0]?.id;
+     if(!base)throw Error('Create a Genesis base to chat.');
+     if(!world)group=(await cloudRequest('/rest/v1/afterlight_memberships?select=alliance_id&base_id=eq.'+base,'GET',undefined,true))[0]?.alliance_id;
+     if(!world&&!group)throw Error('Join an alliance to use this channel.');
+     const path=world?'afterlight_world_messages?':'afterlight_chat?alliance_id=eq.'+group+'&';
+     const rows=await cloudRequest('/rest/v1/'+path+'select=id,body,afterlight_bases(callsign)&order=created_at.desc,id.desc&limit=40','GET',undefined,true);
+     if(!active())return;
+     const bottom=log.scrollHeight-log.clientHeight-log.scrollTop<35;
+     log.replaceChildren(...rows.reverse().map(m=>{const line=document.createElement('p'),name=document.createElement('b');name.textContent=(m.afterlight_bases?.callsign||'Commander')+' · ';line.append(name,document.createTextNode(m.body));return line;}));
+     if(bottom)log.scrollTop=log.scrollHeight;
+     if(!form.dataset.sending)send.disabled=false;
+     if(!status.dataset.sendError)status.textContent=rows.length?'':'No messages yet.';
+   }catch(err){if(active()){send.disabled=true;log.replaceChildren();status.textContent=err.message;}}
+   finally{reading=false;}
+ }
+ form.onsubmit=async e=>{
+   e.preventDefault();const body=input.value.trim();if(!active()||send.disabled||!body)return;
+   send.disabled=true;form.dataset.sending='1';delete status.dataset.sendError;
+   try{
+     await cloudRequest(world?'/rest/v1/rpc/afterlight_send_world_message':'/rest/v1/afterlight_chat','POST',world?{message:body}:{base_id:base,alliance_id:group,body},true);
+     if(active()){if(input.value.trim()===body)input.value='';status.textContent='Sent';}
+   }catch(err){if(active()){status.dataset.sendError='1';status.textContent=err.message;}}
+   finally{delete form.dataset.sending;if(active()){send.disabled=false;refresh();}}
+ };
+ refresh();const timer=setInterval(()=>{if(!active())clearInterval(timer);else refresh();},4000);
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-channel]');if(b)openComms(b.dataset.channel);});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-alliancejump]');if(!b)return;if(b.dataset.alliancejump==='chat'){openComms();return;}const id={rallies:'ALLIANCE RALLIES',members:'members',chat:'ALLIANCE COMMS'}[b.dataset.alliancejump];const target=[...document.querySelectorAll('#onlineAlliance h2,#onlineAlliance h3,#onlineAlliance p')].find(x=>x.textContent.includes(id)&&!x.closest('.allianceOverview'));if(target)target.scrollIntoView({block:'center'});else gameFeedback('Join or refresh an alliance first');});
 
 
 const allianceGoods=[
@@ -1034,6 +1072,24 @@ function queueRewardFeedback(obj){
 }
 function animateDrillHit(oldHp,oldEnemy,action,correct){
  const d=drill,scene=document.querySelector('#sheet .combatScene');if(!d||!scene)return;
+ const stage=scene.querySelector('.genesisCombatArt');
+ if(stage&&!document.body.classList.contains('lowMotion')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+   const guard=['fortify','vanguard'].includes(action),flank=['flank','pathfinder','drone'].includes(action),heavy=['armor','ability','innovator'].includes(action);
+   const camera=stage.querySelector('svg');
+   camera?.animate([{transform:'scale(1.02)'},{transform:'scale(1.13) translate('+ (flank?'-3%,2%':'-1%,1%')+')',offset:.53},{transform:'scale(1)'}],{duration:850,easing:'ease-out'});
+   const fx=document.createElementNS('http://www.w3.org/2000/svg','svg');
+   fx.setAttribute('viewBox','0 0 320 180');fx.setAttribute('aria-hidden','true');fx.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4';
+   const x=guard?76:235,y=112;
+   fx.innerHTML=guard?'<ellipse cx="76" cy="117" rx="44" ry="37" fill="#8fe4ff33" stroke="#a3ecff" stroke-width="3"/>':'<path d="'+(flank?'M48 142 Q143 25 235 112':'M65 125 L235 112')+'" fill="none" stroke="'+(heavy?'#82e6ff':'#ffcf87')+'" stroke-width="'+(heavy?5:2)+'" pathLength="100" stroke-dasharray="18 100"/>';
+   stage.append(fx);const shot=fx.firstChild;
+   if(!guard)shot.animate([{strokeDashoffset:'18'},{strokeDashoffset:'-100'}],{duration:320,fill:'forwards'});
+   for(let n=0;n<8;n++){
+     const spark=document.createElementNS(fx.namespaceURI,'circle'),angle=n*Math.PI/4;
+     spark.setAttribute('cx',x);spark.setAttribute('cy',y);spark.setAttribute('r',heavy?'3':'2');spark.setAttribute('fill',guard?'#9de6ff':'#ffcc84');fx.append(spark);
+     spark.animate([{opacity:0},{opacity:1,offset:.12},{opacity:0,transform:'translate('+Math.cos(angle)*26+'px,'+Math.sin(angle)*19+'px)'}],{duration:470,delay:270,fill:'both'});
+   }
+   setTimeout(()=>fx.remove(),850);
+ }
  const bars=scene.querySelectorAll('.progress>i');
  const previous=[oldHp,oldEnemy/(d.maxEnemy||100)*100],next=[d.hp,d.enemy/(d.maxEnemy||100)*100];
  bars.forEach((bar,i)=>{if(i>1)return;bar.style.width=previous[i]+'%';void bar.offsetWidth;bar.classList.add('tacticalBar');bar.style.width=next[i]+'%';});
@@ -1905,7 +1961,7 @@ async function refreshAllianceOnOpen(){
     if(tab==='Alliance'&&identity===genesisIdentity())renderOnlineAlliance();
   }
 }
-function renderOnlineAlliance(){if(!$('onlineAlliance'))refreshAllianceOnOpen();if($('onlineAlliance')&&allianceRendered===allianceUI.rev)return;allianceRendered=allianceUI.rev;const q=allianceUI,own=q.list.find(a=>a.id===q.membership),esc=allianceEscape;const cards=q.list.map(a=>'<div class="card allianceCard"><h3>['+esc(a.tag)+'] '+esc(a.name)+'</h3><button data-ally="join:'+a.id+'" '+(q.membership||!q.own?'disabled':'')+'>Join alliance</button></div>').join('');$('view').innerHTML='<div class="panel" id="onlineAlliance"><div class="head"><b>GENESIS · ALLIANCE COMMAND</b><span class="pill">Online beta</span></div><div class="body">'+allianceDashboard(own,q)+'<p>'+esc(q.status)+'</p><div class="row"><button data-act="cloud">Account</button><button data-ally="refresh">Refresh</button><button data-act="tab:Shared">World</button><button data-ally="create" '+(!q.own||q.membership?'disabled':'')+'>Create alliance · Free</button></div>'+(own?'<div class="card"><h2>['+esc(own.tag)+'] '+esc(own.name)+'</h2><p>'+q.members.length+'/100 members</p>'+q.members.map(m=>'<p>'+esc(m.afterlight_bases?.callsign||'Civilization')+' · '+(m.base_id===own.founder_base?'Founder':'Member')+'</p>').join('')+'<button data-ally="leave" '+(own.founder_base===q.own?.id?'disabled':'')+'>Leave alliance</button></div>':'')+allianceWarRoom(own,q)+territoryRankingPanel(q)+weeklyBattlePanel(q)+(own?allianceOpsPanel(own):'')+'<h3>Discover alliances</h3>'+(cards||(q.directoryLoaded?'<p>No alliances in Genesis yet.</p>':''))+'<p class="small">Open membership beta. Chat, cooperative rallies and hourly Ironhook contests are enabled. Timed sector conquest is available in the War Room; city reinforcements are pending.</p><button data-act="tab:Missions">Solo missions &amp; alliance</button></div></div>';}
+function renderOnlineAlliance(){if(!$('onlineAlliance'))refreshAllianceOnOpen();if($('onlineAlliance')&&allianceRendered===allianceUI.rev)return;allianceRendered=allianceUI.rev;const q=allianceUI,own=q.list.find(a=>a.id===q.membership),esc=allianceEscape;const cards=q.list.map(a=>'<div class="card allianceCard"><h3>['+esc(a.tag)+'] '+esc(a.name)+'</h3><button data-ally="join:'+a.id+'" '+(q.membership||!q.own?'disabled':'')+'>Join alliance</button></div>').join('');$('view').innerHTML='<div class="panel" id="onlineAlliance"><div class="head"><b>GENESIS · ALLIANCE COMMAND</b><span class="pill">Online beta</span></div><div class="body">'+allianceDashboard(own,q)+'<p>'+esc(q.status)+'</p><div class="row"><button data-channel="world">World chat</button><button data-act="cloud">Account</button><button data-ally="refresh">Refresh</button><button data-act="tab:Shared">World</button><button data-ally="create" '+(!q.own||q.membership?'disabled':'')+'>Create alliance · Free</button></div>'+(own?'<div class="card"><h2>['+esc(own.tag)+'] '+esc(own.name)+'</h2><p>'+q.members.length+'/100 members</p>'+q.members.map(m=>'<p>'+esc(m.afterlight_bases?.callsign||'Civilization')+' · '+(m.base_id===own.founder_base?'Founder':'Member')+'</p>').join('')+'<button data-ally="leave" '+(own.founder_base===q.own?.id?'disabled':'')+'>Leave alliance</button></div>':'')+allianceWarRoom(own,q)+territoryRankingPanel(q)+weeklyBattlePanel(q)+(own?allianceOpsPanel(own):'')+'<h3>Discover alliances</h3>'+(cards||(q.directoryLoaded?'<p>No alliances in Genesis yet.</p>':''))+'<p class="small">Open membership beta. Chat, cooperative rallies and hourly Ironhook contests are enabled. Timed sector conquest is available in the War Room; city reinforcements are pending.</p><button data-act="tab:Missions">Solo missions &amp; alliance</button></div></div>';}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-ally]');if(!b||allianceUI.busy)return;allianceUI.busy=true;b.disabled=true;try{const a=b.dataset.ally,q=allianceUI;if(a!=='refresh')await loadAlliances();if(a==='chat'||a==='rally'||a.startsWith('contribute:')||a.startsWith('reward:')){if(!q.own||!q.membership)throw Error('Alliance membership required.');if(a==='chat'){const body=prompt('Alliance message (max 300 characters)');if(body===null)return;if(!body.trim()||body.length>300)throw Error('Enter 1–300 characters.');await cloudRequest('/rest/v1/afterlight_chat','POST',{alliance_id:q.membership,base_id:q.own.id,body:body.trim()},true,{'Prefer':'return=minimal'});}else if(a==='rally'){await cloudRequest('/rest/v1/afterlight_rallies','POST',{alliance_id:q.membership,leader_base:q.own.id},true,{'Prefer':'return=minimal'});}else{await cloudRequest('/rest/v1/'+(a.startsWith('contribute:')?'afterlight_rally_contributions':'afterlight_rally_rewards'),'POST',{rally_id:a.split(':')[1],base_id:q.own.id},true,{'Prefer':'return=minimal'});}}else if(a==='create'){if(!q.own||q.membership)throw Error('A free civilization is required.');let existing=q.list.find(x=>x.founder_base===q.own.id);if(!existing){const name=prompt('Alliance name (3–24 letters, numbers, spaces, _ or -)');if(name===null)return;const tag=prompt('Alliance tag (2–5 letters or numbers)')?.toUpperCase();if(!/^[A-Za-z0-9 _-]{3,24}$/.test(name)||!tag||!/^[A-Z0-9]{2,5}$/.test(tag))throw Error('Invalid name or tag.');const rows=await cloudRequest('/rest/v1/afterlight_alliances','POST',{world_id:1,founder_base:q.own.id,name,tag},true,{'Prefer':'return=representation'});existing=rows[0];}await cloudRequest('/rest/v1/afterlight_memberships','POST',{base_id:q.own.id,alliance_id:existing.id},true,{'Prefer':'return=minimal'});}else if(a.startsWith('join:')){if(!q.own||q.membership)throw Error('Leave your existing alliance first.');await cloudRequest('/rest/v1/afterlight_memberships','POST',{base_id:q.own.id,alliance_id:a.slice(5)},true,{'Prefer':'return=minimal'});}else if(a==='leave'){if(!q.own||!q.membership)throw Error('No membership.');if(!confirm('Leave your alliance?'))return;await cloudRequest('/rest/v1/afterlight_memberships?base_id=eq.'+q.own.id,'DELETE',undefined,true);}await loadAlliances();}catch(err){allianceUI.status=err.message||'Alliance connection failed.';}finally{allianceUI.busy=false;b.disabled=false;allianceUI.rev++;if(tab==='Alliance')renderOnlineAlliance();else if(tab==='Shared'&&genesisRallyOpen)showGenesisRally();}});
 let bossUI={boss:null,damage:0,today:false,claimed:false};
 async function loadBoss(){if(!cloudSession)throw Error('Sign in first.');const b=await cloudRequest('/rest/v1/afterlight_bosses?select=id,name,hp,max_hp,defeated_at&world_id=eq.1&order=id.desc&limit=1','GET',undefined,true);bossUI={boss:b[0]||null,damage:0,today:false,claimed:false};if(!bossUI.boss||!shared.own)return;const id=bossUI.boss.id,base=shared.own.id;const hits=await cloudRequest('/rest/v1/afterlight_boss_strikes?select=damage,strike_day&boss_id=eq.'+id+'&base_id=eq.'+base,'GET',undefined,true);bossUI.damage=hits.reduce((n,v)=>n+v.damage,0);bossUI.today=hits.some(v=>v.strike_day===new Date().toISOString().slice(0,10));const claims=await cloudRequest('/rest/v1/afterlight_boss_claims?select=reward&boss_id=eq.'+id+'&base_id=eq.'+base,'GET',undefined,true);bossUI.claimed=claims.length>0;}
